@@ -68,7 +68,11 @@ large additions with an auto_layout operation); get_image on a node or a materia
 check a result (tiled: true shows seams); capture_preview to see the material lit in Godot; \
 save_document or export_to_godot when the person wants it kept.
 
-Material output nodes (kind `output`) choose their PBR map with the `channel` parameter. All \
+Material output nodes (kind `output`) choose their PBR map with the `channel` parameter. \
+Subsurface is a colour map of light passing through the material: its hue is the colour the \
+light takes, its brightness how much gets through (white-ish = thin and translucent like a wax \
+rim or a leaf, black = opaque); leave it unconnected for none, and judge it with the backlit \
+preview environment. All \
 generators tile seamlessly, so keep integer scales and frequencies. Never discard unsaved \
 changes (new_document and open_document refuse to) unless the person has agreed. Paths may be \
 relative to the current working directory.";
@@ -89,10 +93,12 @@ fn tool(name: &str, title: &str, description: &str, props: Value, required: &[&s
 
 const NODE_REF: &str = "Node id (integer), or the string ref of a node added earlier in this call.";
 
-pub const CHANNELS: [&str; 8] = ["albedo", "normal", "roughness", "metallic", "ao", "height", "emission", "opacity"];
+pub const CHANNELS: [&str; ms_graph::Channel::ALL.len()] = ms_graph::Channel::IDS;
 pub const RENDERERS: [&str; 3] = ["forward_plus", "mobile", "compatibility"];
 pub const MESHES: [&str; 5] = ["sphere", "cube", "plane", "cylinder", "torus"];
-pub const ENVIRONMENTS: [&str; 4] = ["studio", "outdoor", "sunset", "neutral"];
+/// "backlit" puts the sun behind the mesh as seen from the camera: it shows the Subsurface
+/// channel, which only lights surfaces facing away from the light.
+pub const ENVIRONMENTS: [&str; 5] = ["studio", "outdoor", "sunset", "neutral", "backlit"];
 
 pub fn list() -> Vec<Value> {
     let node_ref = json!({"type": ["integer", "string"], "description": NODE_REF});

@@ -385,10 +385,7 @@ impl Engine {
                 if let Some(src) = g.input_of(id, "input") {
                     let src_hash = node_hash[&src];
                     let src_kind = g.node(src).and_then(|n| n.def()).and_then(|d| d.output);
-                    let want_gray = !matches!(
-                        node.channel(),
-                        Some(Channel::BaseColor | Channel::Normal | Channel::Emission)
-                    );
+                    let want_gray = !node.channel().is_some_and(Channel::is_color);
                     let h = if want_gray && src_kind == Some(PortKind::Color) {
                         self.gray_converted(&mut enc, src_hash, &mut stats, &mut live)
                     } else {

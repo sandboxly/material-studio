@@ -53,6 +53,10 @@ pub struct NodeDef {
 }
 
 /// PBR channels a material output node can write.
+///
+/// A saved document stores an output node's channel as its INDEX in [`CHANNELS`], so the
+/// table is append-only: a new channel goes at the end, never between, or every saved
+/// document would quietly retarget its outputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Channel {
     BaseColor,
@@ -63,32 +67,77 @@ pub enum Channel {
     Height,
     Emission,
     Opacity,
+    /// Light passing through the material (2026-12-08, for the game's beeswax candle). A
+    /// COLOUR map: the hue is the colour light takes on its way through, the brightness how
+    /// much gets through (white-ish = thin and translucent, a wax rim or a leaf; black =
+    /// opaque). Unconnected means no subsurface at all, so older materials are unchanged.
+    Subsurface,
 }
 
+/// One channel's facts, in one place: everything else asks this table.
+pub struct ChannelInfo {
+    pub channel: Channel,
+    /// Stable identifier, also the suffix of exported file names (`<name>_<id>.png`).
+    pub id: &'static str,
+    pub label: &'static str,
+    /// Colour maps keep RGB; the rest are gray (a colour input converts through luminance).
+    pub color: bool,
+}
+
+const fn ch(channel: Channel, id: &'static str, label: &'static str, color: bool) -> ChannelInfo {
+    ChannelInfo { channel, id, label, color }
+}
+
+/// Append-only (see [`Channel`]).
+pub const CHANNELS: [ChannelInfo; 9] = [
+    ch(Channel::BaseColor, "albedo", "Base Color", true),
+    ch(Channel::Normal, "normal", "Normal", true),
+    ch(Channel::Roughness, "roughness", "Roughness", false),
+    ch(Channel::Metallic, "metallic", "Metallic", false),
+    ch(Channel::AmbientOcclusion, "ao", "Ambient Occlusion", false),
+    ch(Channel::Height, "height", "Height", false),
+    ch(Channel::Emission, "emission", "Emission", true),
+    ch(Channel::Opacity, "opacity", "Opacity", false),
+    ch(Channel::Subsurface, "subsurface", "Subsurface", true),
+];
+
 impl Channel {
-    pub const ALL: [Channel; 8] = [
-        Channel::BaseColor,
-        Channel::Normal,
-        Channel::Roughness,
-        Channel::Metallic,
-        Channel::AmbientOcclusion,
-        Channel::Height,
-        Channel::Emission,
-        Channel::Opacity,
-    ];
+    pub const ALL: [Channel; CHANNELS.len()] = {
+        let mut out = [Channel::BaseColor; CHANNELS.len()];
+        let mut i = 0;
+        while i < CHANNELS.len() {
+            out[i] = CHANNELS[i].channel;
+            i += 1;
+        }
+        out
+    };
+    /// Every channel's id, in table order (the MCP tools' enum).
+    pub const IDS: [&'static str; CHANNELS.len()] = {
+        let mut out = [""; CHANNELS.len()];
+        let mut i = 0;
+        while i < CHANNELS.len() {
+            out[i] = CHANNELS[i].id;
+            i += 1;
+        }
+        out
+    };
+
+    fn info(self) -> &'static ChannelInfo {
+        &CHANNELS[self as usize]
+    }
 
     /// Stable identifier, also used for exported file names.
     pub fn id(self) -> &'static str {
-        match self {
-            Channel::BaseColor => "albedo",
-            Channel::Normal => "normal",
-            Channel::Roughness => "roughness",
-            Channel::Metallic => "metallic",
-            Channel::AmbientOcclusion => "ao",
-            Channel::Height => "height",
-            Channel::Emission => "emission",
-            Channel::Opacity => "opacity",
-        }
+        self.info().id
+    }
+
+    pub fn label(self) -> &'static str {
+        self.info().label
+    }
+
+    /// Whether the map keeps its colour (otherwise it is gray).
+    pub fn is_color(self) -> bool {
+        self.info().color
     }
 
     pub fn from_index(i: u32) -> Option<Channel> {
@@ -96,9 +145,16 @@ impl Channel {
     }
 }
 
-const CHANNEL_NAMES: &[&str] = &[
-    "Base Color", "Normal", "Roughness", "Metallic", "Ambient Occlusion", "Height", "Emission", "Opacity",
-];
+/// The output node's channel picker: labels in table order, so the stored index is the row.
+const CHANNEL_NAMES: [&str; CHANNELS.len()] = {
+    let mut out = [""; CHANNELS.len()];
+    let mut i = 0;
+    while i < CHANNELS.len() {
+        out[i] = CHANNELS[i].label;
+        i += 1;
+    }
+    out
+};
 
 const fn port(name: &'static str, kind: PortKind, default: f32) -> PortDef {
     PortDef { name, kind, default }
@@ -388,9 +444,11 @@ static DEFS: &[NodeDef] = &[
             float("length", "Length (% of width)", 0.0, 50.0, 5.0),
         ] },
     // ---- Output ----
+    // `channel` is an index into `CHANNELS` (append-only). Subsurface is a colour map: hue =
+    // the colour light takes through the material, brightness = how much gets through.
     NodeDef { kind: "output", label: "Material Output", category: "Output", output: None, passes: 1,
         inputs: &[port("input", C, 0.0)],
-        params: &[choice("channel", "Channel", CHANNEL_NAMES, 0)] },
+        params: &[choice("channel", "Channel", &CHANNEL_NAMES, 0)] },
 ];
 
 pub fn all_defs() -> &'static [NodeDef] {

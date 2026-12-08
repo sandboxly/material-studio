@@ -27,19 +27,38 @@ pub struct MaterialSpec {
     pub values: BTreeMap<&'static str, ScalarValue>,
 }
 
-pub fn texture_property(c: Channel) -> Option<&'static str> {
+/// The `StandardMaterial3D` texture slots a channel's map goes into (one file, any number
+/// of slots).
+pub fn texture_properties(c: Channel) -> &'static [&'static str] {
     match c {
-        Channel::BaseColor => Some("albedo_texture"),
-        Channel::Normal => Some("normal_texture"),
-        Channel::Roughness => Some("roughness_texture"),
-        Channel::Metallic => Some("metallic_texture"),
-        Channel::AmbientOcclusion => Some("ao_texture"),
-        Channel::Height => Some("heightmap_texture"),
-        Channel::Emission => Some("emission_texture"),
+        Channel::BaseColor => &["albedo_texture"],
+        Channel::Normal => &["normal_texture"],
+        Channel::Roughness => &["roughness_texture"],
+        Channel::Metallic => &["metallic_texture"],
+        Channel::AmbientOcclusion => &["ao_texture"],
+        Channel::Height => &["heightmap_texture"],
+        Channel::Emission => &["emission_texture"],
         // Stored in the base color's alpha.
-        Channel::Opacity => None,
+        Channel::Opacity => &[],
+        // Godot splits what the map means in two. Transmittance is the light that comes out
+        // of the far side (`exp(-(8.25 z / depth)^2) * colour.rgb * colour.a * light *
+        // clamp(boost - N.L)`, z the thickness the shadow map measures): its texture is the
+        // map itself, so the hue tints the light and the brightness scales it. Screen-space
+        // scattering is the soft, wrapped look of the lit side; its texture is read as `.r`
+        // only, so the same file gives a strength from the red channel, which for the warm
+        // colours of wax, skin and leaves follows the brightness (red also travels furthest
+        // through real tissue).
+        Channel::Subsurface => &["subsurf_scatter_texture", "subsurf_scatter_transmittance_texture"],
     }
 }
+
+/// How far light gets through a subsurface material in world units: the transmitted light
+/// falls to 1/e at `SUBSURFACE_DEPTH / 8.25` of thickness. 0.25 lets the rim of a candle-sized
+/// object (a few centimetres) glow when backlit while a fist-thick body stays dark; it is a
+/// material-wide constant because a texture cannot know the mesh's thickness.
+pub const SUBSURFACE_DEPTH: f32 = 0.25;
+/// Godot's screen-space scattering strength at a white map (scaled by the map's red).
+pub const SUBSURFACE_STRENGTH: f32 = 1.0;
 
 /// Which properties a material needs given the channels it has. Includes values whose Godot
 /// defaults would silently disable a texture, e.g. `metallic` is 0 and `emission` is black.
@@ -47,7 +66,7 @@ pub fn material_spec(channels: &[Channel], has_opacity: bool) -> MaterialSpec {
     use ScalarValue::*;
     let mut s = MaterialSpec::default();
     for &c in channels {
-        if let Some(p) = texture_property(c) {
+        for &p in texture_properties(c) {
             s.textures.insert(p, c);
         }
         match c {
@@ -71,6 +90,16 @@ pub fn material_spec(channels: &[Channel], has_opacity: bool) -> MaterialSpec {
             Channel::Emission => {
                 s.values.insert("emission_enabled", Bool(true));
                 s.values.insert("emission", Color([1.0, 1.0, 1.0, 1.0]));
+            }
+            Channel::Subsurface => {
+                s.values.insert("subsurf_scatter_enabled", Bool(true));
+                s.values.insert("subsurf_scatter_strength", Float(SUBSURFACE_STRENGTH));
+                s.values.insert("subsurf_scatter_transmittance_enabled", Bool(true));
+                // White, so the map alone sets the colour (Godot's default is orange).
+                s.values.insert("subsurf_scatter_transmittance_color", Color([1.0, 1.0, 1.0, 1.0]));
+                s.values.insert("subsurf_scatter_transmittance_depth", Float(SUBSURFACE_DEPTH));
+                // 0: only surfaces facing away from the light transmit, as in life.
+                s.values.insert("subsurf_scatter_transmittance_boost", Float(0.0));
             }
             _ => {}
         }

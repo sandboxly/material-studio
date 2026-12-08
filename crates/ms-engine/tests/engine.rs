@@ -324,12 +324,16 @@ fn output_converts_only_gray_channels() {
     let c = add(&mut g, "uniform_color", &[("color", ParamValue::Color([1.0, 0.0, 0.0, 1.0]))]);
     let base = add(&mut g, "output", &[("channel", ParamValue::Int(0))]);
     let rough = add(&mut g, "output", &[("channel", ParamValue::Int(2))]);
+    // Subsurface (index 8) is a colour map: its hue is the colour light takes through it.
+    let sss = add(&mut g, "output", &[("channel", ParamValue::Int(8))]);
     g.connect(c, base, "input").unwrap();
     g.connect(c, rough, "input").unwrap();
+    g.connect(c, sss, "input").unwrap();
     let mut e = engine();
     e.evaluate(&g).unwrap();
     assert_eq!(e.read(base).unwrap().at(0, 0)[0], 1.0);
     close(e.read(rough).unwrap().at(0, 0)[1], 0.2126, "roughness luminance");
+    assert_eq!(e.read(sss).unwrap().at(0, 0)[..3], [1.0, 0.0, 0.0], "subsurface keeps its colour");
 }
 
 #[test]

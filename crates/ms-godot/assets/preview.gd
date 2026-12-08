@@ -18,6 +18,8 @@ var sky_material := ProceduralSkyMaterial.new()
 var yaw := 0.6
 var pitch := -0.35
 var distance := 1.7
+# The "backlit" environment keeps the sun behind the mesh as the camera orbits.
+var backlit := false
 var frames_wanted := 0
 var seq := 0
 var last_applied := 0
@@ -204,6 +206,7 @@ func set_mesh(name: String) -> void:
 	mesh.mesh = m
 
 func set_env(name: String) -> void:
+	backlit = name == "backlit"
 	match name:
 		"outdoor":
 			sky_material.sky_top_color = Color(0.25, 0.45, 0.85)
@@ -223,6 +226,18 @@ func set_env(name: String) -> void:
 			sun.light_color = Color(1.0, 0.6, 0.35)
 			sun.rotation_degrees = Vector3(-12, 70, 0)
 			environment.ambient_light_energy = 0.8
+		"backlit":
+			# The sun behind the mesh, against the camera (2026-12-08, for the subsurface
+			# channel): light coming through thin parts shows only from this side. A dim sky,
+			# so the rim's glow reads against the unlit front.
+			sky_material.sky_top_color = Color(0.3, 0.31, 0.34)
+			sky_material.sky_horizon_color = Color(0.2, 0.2, 0.22)
+			sky_material.ground_bottom_color = Color(0.1, 0.1, 0.1)
+			sky_material.ground_horizon_color = Color(0.16, 0.16, 0.16)
+			sun.light_energy = 2.0
+			sun.light_color = Color(1, 0.97, 0.92)
+			environment.ambient_light_energy = 0.5
+			place_backlight()
 		"neutral":
 			# Flat light, for judging base color without a strong highlight.
 			for prop in ["sky_top_color", "sky_horizon_color", "ground_bottom_color", "ground_horizon_color"]:
@@ -245,6 +260,15 @@ func update_camera() -> void:
 	var offset := Vector3(0, 0, distance).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	camera.position = offset
 	camera.look_at_from_position(offset, Vector3.ZERO, Vector3.UP)
+	if backlit:
+		place_backlight()
+
+# Aims the sun from behind the mesh toward the camera, a little above the view and turned
+# 25 degrees aside, so the lit rim curls round one edge instead of hiding behind the mesh.
+func place_backlight() -> void:
+	var toward_camera := Vector3(0, 0, 1).rotated(Vector3.UP, yaw + deg_to_rad(25))
+	var travel := (toward_camera + Vector3(0, -0.45, 0)).normalized()
+	sun.look_at_from_position(Vector3.ZERO, travel, Vector3.UP)
 
 func _after_draw() -> void:
 	if frames_wanted <= 0 or peer.get_status() != StreamPeerTCP.STATUS_CONNECTED or not greeted:

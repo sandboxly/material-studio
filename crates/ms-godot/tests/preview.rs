@@ -73,6 +73,7 @@ fn exercise(renderer: Renderer) {
         solid(Channel::AmbientOcclusion, [255, 255, 255]),
         solid(Channel::Height, [128, 128, 128]),
         solid(Channel::Emission, [0, 0, 0]),
+        solid(Channel::Subsurface, [0, 0, 0]),
     ], false).unwrap();
     wait_frame(&p, "full pbr", |f| f.generation == g);
 
@@ -260,3 +261,45 @@ fn lighting_settles_forward_plus() { check_lighting_settles(Renderer::ForwardPlu
 fn lighting_settles_mobile() { check_lighting_settles(Renderer::Mobile) }
 #[test]
 fn lighting_settles_compatibility() { check_lighting_settles(Renderer::Compatibility) }
+
+/// Summed RGB over the frame, for comparing how much light two renders carry.
+fn light_sum(f: &Frame) -> [u64; 3] {
+    let mut s = [0u64; 3];
+    for p in f.rgba.chunks_exact(4) {
+        for c in 0..3 {
+            s[c] += p[c] as u64;
+        }
+    }
+    s
+}
+
+/// Subsurface light shows on a backlit mesh, tinted by the map, and only where it is connected.
+#[test]
+fn subsurface_glows_through_a_backlit_mesh() {
+    let godot = find_godot(None).unwrap();
+    let mut p = Preview::start(&godot, Renderer::ForwardPlus).unwrap();
+    p.set_mesh("sphere").unwrap();
+    p.set_environment("backlit").unwrap();
+    let base = solid(Channel::BaseColor, [200, 200, 200]);
+    let g = p.set_material(std::slice::from_ref(&base), false).unwrap();
+    let plain = idle_frame_of(&p, g);
+    let g = p.set_material(&[base.clone(), solid(Channel::Subsurface, [255, 170, 90])], false).unwrap();
+    let wax = idle_frame_of(&p, g);
+    let (a, b) = (light_sum(&plain), light_sum(&wax));
+    let px = (plain.width * plain.height) as u64;
+    // At least two levels per pixel on average in red, warmer than blue.
+    assert!(b[0] > a[0] + 2 * px, "no light came through: {a:?} -> {b:?}");
+    assert!(b[0] - a[0] > (b[2].saturating_sub(a[2])) * 3 / 2, "the light is not tinted by the map: {a:?} -> {b:?}");
+    // Disconnecting it restores the plain render exactly.
+    let g = p.set_material(std::slice::from_ref(&base), false).unwrap();
+    assert_eq!(idle_frame_of(&p, g).rgba, plain.rgba, "an unconnected subsurface must change nothing");
+}
+
+/// The last frame of `generation`, once Godot has gone idle.
+fn idle_frame_of(p: &Preview, generation: u32) -> Frame {
+    let mut f = wait_frame(p, "generation", |f| f.generation >= generation);
+    while let Ok(ev) = p.events().recv_timeout(Duration::from_millis(700)) {
+        if let PreviewEvent::Frame(n) = ev { f = n; }
+    }
+    f
+}

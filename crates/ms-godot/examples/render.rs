@@ -16,6 +16,7 @@ const SHOTS: &[(&str, &str, f32, f32, f32, f32)] = &[
     ("plane", "neutral", 0.0, 0.0, 0.7, 1.0),    // close-up of a quarter of the tile
     ("cube", "studio", 0.6, -0.4, 2.6, 1.0),
     ("sphere", "sunset", 0.6, -0.3, 1.7, 1.0),
+    ("sphere", "backlit", 0.6, -0.15, 1.7, 1.0), // light through thin parts (Subsurface)
 ];
 
 fn save_png(path: &Path, w: u32, h: u32, rgba: &[u8]) {

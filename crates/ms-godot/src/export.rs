@@ -101,7 +101,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// Grayscale channels are written as 1-channel PNGs, which are smaller and read correctly
 /// through Godot's default red texture channel. Everything exports at 8 bits per channel.
 fn encode_png(m: &Map, has_opacity: bool) -> Result<Vec<u8>, GodotError> {
-    let is_color = matches!(m.channel, Channel::BaseColor | Channel::Normal | Channel::Emission);
+    let is_color = m.channel.is_color();
     let keep_alpha = m.channel == Channel::BaseColor && has_opacity;
     let (color, data): (png::ColorType, Vec<u8>) = if keep_alpha {
         (png::ColorType::Rgba, m.image.rgba.clone())
@@ -124,17 +124,29 @@ fn encode_png(m: &Map, has_opacity: bool) -> Result<Vec<u8>, GodotError> {
 /// Renders the Godot text resource. `files` maps channels to `res://` paths.
 pub fn render_tres(channels: &[Channel], has_opacity: bool, files: &[(Channel, String)]) -> String {
     let spec = material_spec(channels, has_opacity);
+    let mut files_used: Vec<Channel> = spec.textures.values().copied().collect();
+    files_used.sort_by_key(|c| *c as usize);
+    files_used.dedup();
     let mut out = String::new();
     let _ = writeln!(
         out,
         "[gd_resource type=\"StandardMaterial3D\" load_steps={} format=3]\n",
-        spec.textures.len() + 1
+        files_used.len() + 1
     );
-    let mut ids = Vec::new();
-    for (i, (prop, channel)) in spec.textures.iter().enumerate() {
-        let path = &files.iter().find(|(c, _)| c == channel).expect("every texture has a file").1;
-        let id = format!("{}_{}", i + 1, channel.id());
-        let _ = writeln!(out, "[ext_resource type=\"Texture2D\" path=\"{path}\" id=\"{id}\"]");
+    // One resource per file: a channel may fill several slots (subsurface fills two).
+    let mut ids: Vec<(&str, String)> = Vec::new();
+    let mut loaded: Vec<(Channel, String)> = Vec::new();
+    for (prop, channel) in &spec.textures {
+        let id = match loaded.iter().find(|(c, _)| c == channel) {
+            Some((_, id)) => id.clone(),
+            None => {
+                let path = &files.iter().find(|(c, _)| c == channel).expect("every texture has a file").1;
+                let id = format!("{}_{}", loaded.len() + 1, channel.id());
+                let _ = writeln!(out, "[ext_resource type=\"Texture2D\" path=\"{path}\" id=\"{id}\"]");
+                loaded.push((*channel, id.clone()));
+                id
+            }
+        };
         ids.push((*prop, id));
     }
     out.push_str("\n[resource]\n");

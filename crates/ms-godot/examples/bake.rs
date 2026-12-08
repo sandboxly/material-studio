@@ -5,7 +5,8 @@
 //!   cargo run --release -p ms-godot --example bake -- <graph.msgraph> <out-dir> <prefix> [--16]
 //!
 //! Writes `<prefix>_<channel>.png` for every material output (albedo, normal, roughness, ...):
-//! base colour, normal and emission as 8-bit RGB, the rest as gray. `--16` writes the gray maps
+//! the colour channels (base colour, normal, emission, subsurface: `Channel::is_color`) as 8-bit
+//! RGB, the rest as gray. `--16` writes the gray maps
 //! at 16 bits, for a height that a later graph turns into a normal (8 bits terrace it).
 //! The graph's Image Input paths are read from the graph file's folder.
 use ms_engine::Engine;
@@ -38,7 +39,7 @@ fn main() {
             continue;
         }
         let img = engine.read(node.id).unwrap();
-        let colour = matches!(c, Channel::BaseColor | Channel::Normal | Channel::Emission);
+        let colour = c.is_color();
         let path = out.join(format!("{prefix}_{}.png", c.id()));
         let file = std::fs::File::create(&path).unwrap();
         let mut enc = png::Encoder::new(std::io::BufWriter::new(file), img.width, img.height);

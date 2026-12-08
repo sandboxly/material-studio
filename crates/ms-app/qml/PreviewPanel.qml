@@ -14,7 +14,7 @@ Rectangle {
     color: Theme.panel
 
     readonly property var meshes: [["Sphere", "sphere"], ["Cube", "cube"], ["Plane", "plane"], ["Cylinder", "cylinder"], ["Torus", "torus"]]
-    readonly property var envs: [["Studio", "studio"], ["Outdoor", "outdoor"], ["Sunset", "sunset"], ["Neutral", "neutral"]]
+    readonly property var envs: [["Studio", "studio"], ["Outdoor", "outdoor"], ["Sunset", "sunset"], ["Neutral", "neutral"], ["Backlit", "backlit"]]
 
     FileDialog {
         id: godotDialog

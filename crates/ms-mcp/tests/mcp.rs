@@ -137,6 +137,20 @@ fn node_types_can_be_filtered() {
 }
 
 #[test]
+fn the_subsurface_channel_is_listed_settable_and_viewable() {
+    let out = node_types(None, Some(vec!["output".into()]));
+    let options = out[0]["params"][0]["options"].as_array().unwrap();
+    assert_eq!(options.last().unwrap(), "Subsurface", "{options:?}");
+    let get_image = ms_mcp::tools::list().into_iter().find(|t| t["name"] == "get_image").unwrap();
+    let channels = &get_image["inputSchema"]["properties"]["channel"]["enum"];
+    assert!(channels.as_array().unwrap().iter().any(|c| c == "subsurface"), "{channels}");
+    // edit_graph takes the channel by its id.
+    let mut doc = Document::default();
+    edit(&mut doc, json!([{"op": "add", "kind": "output", "ref": "o", "params": {"channel": "subsurface"}}])).unwrap();
+    assert_eq!(doc.graph.nodes[0].channel(), Some(ms_graph::Channel::Subsurface));
+}
+
+#[test]
 fn link_needs_the_token_and_reconnects_after_the_app_restarts() {
     let dir = tempfile::tempdir().unwrap();
     let endpoint = dir.path().join("mcp-endpoint.json");

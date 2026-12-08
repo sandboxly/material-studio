@@ -107,6 +107,8 @@ fn mcp_end_to_end() {
             {"op": "add", "kind": "uniform_color", "ref": "red", "params": {"color": "#e01010"}},
             {"op": "add", "kind": "output", "ref": "out", "params": {"channel": "albedo"}},
             {"op": "connect", "from": "red", "to": "out"},
+            {"op": "add", "kind": "output", "ref": "sss", "params": {"channel": "subsurface"}},
+            {"op": "connect", "from": "red", "to": "sss"},
             {"op": "resolution", "size": 256},
             {"op": "auto_layout"},
         ]}));
@@ -125,6 +127,10 @@ fn mcp_end_to_end() {
         let img = c.ok("get_image", json!({"channel": "albedo", "size": 32, "tiled": true}));
         assert_eq!(png_size(&img[1]), (64, 64));
         assert!(c.err("get_image", json!({"channel": "metallic"})).contains("metallic"));
+        let img = c.ok("get_image", json!({"channel": "subsurface", "size": 32}));
+        assert_eq!(png_size(&img[1]), (32, 32));
+        let p = c.json("set_preview", json!({"environment": "backlit"}));
+        assert_eq!(p["environment"], "backlit", "{p}");
 
         let p = c.json("set_preview", json!({"mesh": "cube", "environment": "neutral", "distance": 100}));
         assert_eq!((p["mesh"].as_str(), p["camera"]["distance"].as_f64()), (Some("cube"), Some(12.0)));
@@ -144,6 +150,7 @@ fn mcp_end_to_end() {
         let ex = c.json("export_to_godot", json!({"name": "red", "project": "project", "subfolder": "mats"}));
         assert_eq!(ex["material"], "res://mats/red.tres");
         assert!(project.join("mats/red_albedo.png").is_file());
+        assert!(project.join("mats/red_subsurface.png").is_file());
         assert!(c.err("export_to_godot", json!({"name": "red"})).contains("overwrite"));
 
         // Each edit_graph call is one undo step.

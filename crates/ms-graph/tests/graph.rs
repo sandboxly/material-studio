@@ -215,3 +215,59 @@ fn image_paths_resolve_against_the_graph_folder() {
     // Never saved: the folder belongs to where the file is, not to the graph.
     assert!(!g.to_json().contains("/a/b"));
 }
+
+#[test]
+fn channel_table_is_in_enum_order_and_append_only() {
+    for (i, info) in defs::CHANNELS.iter().enumerate() {
+        assert_eq!(info.channel as usize, i, "{}", info.id);
+        assert_eq!(Channel::from_index(i as u32), Some(info.channel));
+    }
+    // Saved documents store the index: these are pinned forever, new channels only append.
+    let pinned = [
+        (0, "albedo", true), (1, "normal", true), (2, "roughness", false), (3, "metallic", false),
+        (4, "ao", false), (5, "height", false), (6, "emission", true), (7, "opacity", false),
+        (8, "subsurface", true),
+    ];
+    for (i, id, color) in pinned {
+        let c = Channel::from_index(i).unwrap();
+        assert_eq!((c.id(), c.is_color()), (id, color));
+    }
+    let out = def("output").unwrap();
+    let ParamKind::Enum { options, .. } = out.params[0].kind else { panic!() };
+    assert_eq!(options.len(), Channel::ALL.len());
+    assert_eq!(options[8], "Subsurface");
+    assert_eq!(Channel::IDS[8], "subsurface");
+}
+
+/// A document saved before the subsurface channel existed loads with every output on the
+/// channel it had, nothing on subsurface, and saves back unchanged.
+#[test]
+fn documents_from_before_subsurface_load_and_save_unchanged() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/flat-sawn-oak.msgraph");
+    let text = std::fs::read_to_string(path).unwrap();
+    let g = Graph::from_json(&text).unwrap();
+    let mut channels: Vec<_> = g.nodes.iter().filter_map(|n| n.channel()).collect();
+    channels.sort_by_key(|c| *c as usize);
+    assert_eq!(
+        channels,
+        [Channel::BaseColor, Channel::Normal, Channel::Roughness, Channel::AmbientOcclusion, Channel::Height]
+    );
+    assert!(g.output_for(Channel::Subsurface).is_none());
+    let again = g.to_json();
+    let back = Graph::from_json(&again).unwrap();
+    assert_eq!(back, g);
+    assert_eq!(back.to_json(), again, "saving must be stable");
+    // Every old channel index, written as the pre-subsurface app wrote it.
+    let mut old = serde_json::json!({"version": 1, "name": "old", "resolution": 64, "next_id": 9,
+        "nodes": [], "edges": []});
+    for i in 0..8 {
+        old["nodes"].as_array_mut().unwrap().push(serde_json::json!(
+            {"id": i + 1, "kind": "output", "pos": [0.0, 0.0], "params": {"channel": i}}));
+    }
+    let g = Graph::from_json(&old.to_string()).unwrap();
+    let got: Vec<_> = g.nodes.iter().map(|n| n.channel().unwrap()).collect();
+    use Channel::*;
+    assert_eq!(got, [BaseColor, Normal, Roughness, Metallic, AmbientOcclusion, Height, Emission, Opacity]);
+    let resaved: serde_json::Value = serde_json::from_str(&g.to_json()).unwrap();
+    assert_eq!(resaved["nodes"], old["nodes"]);
+}
