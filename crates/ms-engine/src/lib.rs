@@ -9,6 +9,9 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use wgpu::util::DeviceExt;
 
+pub mod maps;
+pub use maps::{collect_maps, Map};
+
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const PARAM_FLOATS: usize = 128;
 
