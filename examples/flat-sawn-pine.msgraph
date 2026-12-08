@@ -1,0 +1,470 @@
+{
+ "version": 1,
+ "name": "flat-sawn-pine",
+ "resolution": 2048,
+ "next_id": 25,
+ "nodes": [
+  {
+   "id": 1,
+   "kind": "gradient",
+   "pos": [
+    0.0,
+    200.0
+   ],
+   "params": {
+    "axis": 1,
+    "mirror": false
+   }
+  },
+  {
+   "id": 2,
+   "kind": "perlin",
+   "pos": [
+    0.0,
+    400.0
+   ],
+   "params": {
+    "scale": 1,
+    "stretch": 3,
+    "octaves": 1,
+    "persistence": 0.3,
+    "seed": 13
+   }
+  },
+  {
+   "id": 3,
+   "kind": "perlin",
+   "pos": [
+    0.0,
+    0.0
+   ],
+   "params": {
+    "scale": 1,
+    "stretch": 8,
+    "octaves": 1,
+    "persistence": 0.5,
+    "seed": 12
+   }
+  },
+  {
+   "id": 4,
+   "kind": "blend",
+   "pos": [
+    190.0,
+    0.0
+   ],
+   "params": {
+    "mode": 0,
+    "opacity": 0.12
+   }
+  },
+  {
+   "id": 5,
+   "kind": "blend",
+   "pos": [
+    380.0,
+    0.0
+   ],
+   "params": {
+    "mode": 0,
+    "opacity": 0.5
+   }
+  },
+  {
+   "id": 6,
+   "kind": "perlin",
+   "pos": [
+    0.0,
+    800.0
+   ],
+   "params": {
+    "scale": 8,
+    "stretch": 32,
+    "octaves": 4,
+    "persistence": 0.7,
+    "seed": 3
+   }
+  },
+  {
+   "id": 7,
+   "kind": "bands",
+   "pos": [
+    570.0,
+    0.0
+   ],
+   "params": {
+    "count": 24.0
+   }
+  },
+  {
+   "id": 8,
+   "kind": "perlin",
+   "pos": [
+    0.0,
+    600.0
+   ],
+   "params": {
+    "scale": 4,
+    "stretch": 8,
+    "octaves": 2,
+    "persistence": 0.5,
+    "seed": 9
+   }
+  },
+  {
+   "id": 9,
+   "kind": "warp",
+   "pos": [
+    760.0,
+    0.0
+   ],
+   "params": {
+    "intensity": 0.0006
+   }
+  },
+  {
+   "id": 10,
+   "kind": "gradient_map",
+   "pos": [
+    950.0,
+    0.0
+   ],
+   "params": {
+    "ramp": [
+     {
+      "pos": 0.0,
+      "color": [
+       0.9019607843137255,
+       0.796078431372549,
+       0.611764705882353
+      ]
+     },
+     {
+      "pos": 0.64,
+      "color": [
+       0.8627450980392157,
+       0.7333333333333333,
+       0.5254901960784314
+      ]
+     },
+     {
+      "pos": 0.8,
+      "color": [
+       0.7411764705882353,
+       0.5215686274509804,
+       0.28627450980392155
+      ]
+     },
+     {
+      "pos": 0.92,
+      "color": [
+       0.6392156862745098,
+       0.4,
+       0.19215686274509805
+      ]
+     },
+     {
+      "pos": 1.0,
+      "color": [
+       0.592156862745098,
+       0.34901960784313724,
+       0.16470588235294117
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 11,
+   "kind": "blend",
+   "pos": [
+    1140.0,
+    0.0
+   ],
+   "params": {
+    "mode": 5,
+    "opacity": 0.3
+   }
+  },
+  {
+   "id": 12,
+   "kind": "perlin",
+   "pos": [
+    0.0,
+    1000.0
+   ],
+   "params": {
+    "scale": 1,
+    "stretch": 4,
+    "octaves": 3,
+    "persistence": 0.5,
+    "seed": 21
+   }
+  },
+  {
+   "id": 13,
+   "kind": "blend",
+   "pos": [
+    1330.0,
+    0.0
+   ],
+   "params": {
+    "mode": 5,
+    "opacity": 0.15
+   }
+  },
+  {
+   "id": 14,
+   "kind": "levels",
+   "pos": [
+    950.0,
+    200.0
+   ],
+   "params": {
+    "out_low": 0.498,
+    "out_high": 0.502
+   }
+  },
+  {
+   "id": 15,
+   "kind": "blend",
+   "pos": [
+    1140.0,
+    200.0
+   ],
+   "params": {
+    "mode": 5,
+    "opacity": 0.025
+   }
+  },
+  {
+   "id": 16,
+   "kind": "normal_from_height",
+   "pos": [
+    1330.0,
+    200.0
+   ],
+   "params": {
+    "strength": 2.0
+   }
+  },
+  {
+   "id": 17,
+   "kind": "ao_from_height",
+   "pos": [
+    1330.0,
+    400.0
+   ],
+   "params": {
+    "radius": 0.25,
+    "strength": 0.6
+   }
+  },
+  {
+   "id": 18,
+   "kind": "levels",
+   "pos": [
+    950.0,
+    400.0
+   ],
+   "params": {
+    "out_low": 0.46,
+    "out_high": 0.36
+   }
+  },
+  {
+   "id": 19,
+   "kind": "blend",
+   "pos": [
+    1140.0,
+    400.0
+   ],
+   "params": {
+    "mode": 5,
+    "opacity": 0.1
+   }
+  },
+  {
+   "id": 20,
+   "kind": "output",
+   "pos": [
+    1520.0,
+    0.0
+   ],
+   "params": {
+    "channel": 0
+   }
+  },
+  {
+   "id": 21,
+   "kind": "output",
+   "pos": [
+    1520.0,
+    200.0
+   ],
+   "params": {
+    "channel": 1
+   }
+  },
+  {
+   "id": 22,
+   "kind": "output",
+   "pos": [
+    1520.0,
+    400.0
+   ],
+   "params": {
+    "channel": 2
+   }
+  },
+  {
+   "id": 23,
+   "kind": "output",
+   "pos": [
+    1520.0,
+    600.0
+   ],
+   "params": {
+    "channel": 4
+   }
+  },
+  {
+   "id": 24,
+   "kind": "output",
+   "pos": [
+    1520.0,
+    800.0
+   ],
+   "params": {
+    "channel": 5
+   }
+  }
+ ],
+ "edges": [
+  {
+   "from": 3,
+   "to": 4,
+   "to_port": "foreground"
+  },
+  {
+   "from": 2,
+   "to": 4,
+   "to_port": "background"
+  },
+  {
+   "from": 4,
+   "to": 5,
+   "to_port": "foreground"
+  },
+  {
+   "from": 1,
+   "to": 5,
+   "to_port": "background"
+  },
+  {
+   "from": 5,
+   "to": 7,
+   "to_port": "input"
+  },
+  {
+   "from": 7,
+   "to": 9,
+   "to_port": "input"
+  },
+  {
+   "from": 8,
+   "to": 9,
+   "to_port": "warp"
+  },
+  {
+   "from": 9,
+   "to": 10,
+   "to_port": "input"
+  },
+  {
+   "from": 6,
+   "to": 11,
+   "to_port": "foreground"
+  },
+  {
+   "from": 10,
+   "to": 11,
+   "to_port": "background"
+  },
+  {
+   "from": 12,
+   "to": 13,
+   "to_port": "foreground"
+  },
+  {
+   "from": 11,
+   "to": 13,
+   "to_port": "background"
+  },
+  {
+   "from": 9,
+   "to": 14,
+   "to_port": "input"
+  },
+  {
+   "from": 6,
+   "to": 15,
+   "to_port": "foreground"
+  },
+  {
+   "from": 14,
+   "to": 15,
+   "to_port": "background"
+  },
+  {
+   "from": 15,
+   "to": 16,
+   "to_port": "height"
+  },
+  {
+   "from": 15,
+   "to": 17,
+   "to_port": "height"
+  },
+  {
+   "from": 9,
+   "to": 18,
+   "to_port": "input"
+  },
+  {
+   "from": 6,
+   "to": 19,
+   "to_port": "foreground"
+  },
+  {
+   "from": 18,
+   "to": 19,
+   "to_port": "background"
+  },
+  {
+   "from": 13,
+   "to": 20,
+   "to_port": "input"
+  },
+  {
+   "from": 16,
+   "to": 21,
+   "to_port": "input"
+  },
+  {
+   "from": 19,
+   "to": 22,
+   "to_port": "input"
+  },
+  {
+   "from": 17,
+   "to": 23,
+   "to_port": "input"
+  },
+  {
+   "from": 15,
+   "to": 24,
+   "to_port": "input"
+  }
+ ]
+}

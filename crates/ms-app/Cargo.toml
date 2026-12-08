@@ -1,0 +1,23 @@
+[package]
+name = "ms-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "material-studio"
+path = "src/main.rs"
+
+[dependencies]
+ms-graph.workspace = true
+ms-godot.workspace = true
+ms-backend = { path = "../ms-backend" }
+ms-mcp = { path = "../ms-mcp" }
+serde_json.workspace = true
+cxx = "1"
+# Pinned: CXX-Qt's API changes between minor versions.
+cxx-qt = "=0.10.0"
+cxx-qt-lib = { version = "=0.10.0", features = ["qt_full"] }
+
+[build-dependencies]
+cxx-qt-build = { version = "=0.10.0", features = ["link_qt_object_files"] }

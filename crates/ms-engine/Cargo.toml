@@ -1,0 +1,14 @@
+[package]
+name = "ms-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ms-graph.workspace = true
+thiserror.workspace = true
+wgpu = "30"
+pollster = "1"
+bytemuck = { version = "1", features = ["derive"] }
+half = "2"
+png = "0.18"
