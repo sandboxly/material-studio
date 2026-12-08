@@ -1,9 +1,9 @@
 use ms_engine::Engine;
-use ms_godot::export::{material_path, render_tres};
-use ms_godot::*;
+use ms_export::export::{material_path, render_tres};
+use ms_export::langsommar::{map_path, would_overwrite};
+use ms_export::*;
 use ms_graph::*;
 use std::path::Path;
-use std::process::Command;
 
 fn sample_graph(channels: &[(i32, &str)]) -> Graph {
     let mut g = Graph { resolution: 64, ..Graph::default() };
@@ -22,7 +22,7 @@ fn project() -> tempfile::TempDir {
     d
 }
 
-fn export(g: &Graph, dir: &Path, sub: &str, name: &str) -> Result<ExportReport, ms_godot::GodotError> {
+fn export(g: &Graph, dir: &Path, sub: &str, name: &str) -> Result<ExportReport, ExportError> {
     let mut e = Engine::new().unwrap();
     e.evaluate(g).unwrap();
     export_material(&e, g, &ExportRequest { project: dir, subfolder: sub, name })
@@ -33,10 +33,10 @@ fn refuses_paths_outside_the_project_and_unsafe_names() {
     let d = project();
     let g = sample_graph(&[(0, "perlin")]);
     for sub in ["../evil", "/etc", "a/../../b", "a\\b", "a\"b"] {
-        assert!(matches!(export(&g, d.path(), sub, "m"), Err(GodotError::BadSubfolder(_))), "{sub}");
+        assert!(matches!(export(&g, d.path(), sub, "m"), Err(ExportError::BadSubfolder(_))), "{sub}");
     }
     for name in ["", "a/b", "../x", "a b", "a\"b"] {
-        assert!(matches!(export(&g, d.path(), "", name), Err(GodotError::BadName(_))), "{name:?}");
+        assert!(matches!(export(&g, d.path(), "", name), Err(ExportError::BadName(_))), "{name:?}");
     }
     assert!(!d.path().parent().unwrap().join("evil").exists());
 }
@@ -45,13 +45,13 @@ fn refuses_paths_outside_the_project_and_unsafe_names() {
 fn refuses_non_projects_and_empty_graphs() {
     let d = tempfile::tempdir().unwrap();
     let g = sample_graph(&[(0, "perlin")]);
-    assert!(matches!(export(&g, d.path(), "", "m"), Err(GodotError::NotAProject(_))));
+    assert!(matches!(export(&g, d.path(), "", "m"), Err(ExportError::NotAProject(_))));
     let p = project();
-    assert!(matches!(export(&sample_graph(&[]), p.path(), "", "m"), Err(GodotError::NothingToExport)));
+    assert!(matches!(export(&sample_graph(&[]), p.path(), "", "m"), Err(ExportError::NothingToExport)));
     // An output with nothing wired in contributes no texture either.
     let mut g = Graph { resolution: 64, ..Graph::default() };
     g.add_node("output", [0.0, 0.0]).unwrap();
-    assert!(matches!(export(&g, p.path(), "", "m"), Err(GodotError::NothingToExport)));
+    assert!(matches!(export(&g, p.path(), "", "m"), Err(ExportError::NothingToExport)));
 }
 
 #[test]
@@ -147,54 +147,45 @@ fn reexport_overwrites_cleanly_and_leaves_no_temp_files() {
     assert!(names.iter().all(|n| !n.ends_with(".tmp")));
 }
 
-/// The real check: Godot itself must import the export and load it as a working material.
+fn export_game(g: &Graph, folder: &Path, name: &str) -> Result<LangsommarReport, ExportError> {
+    let mut e = Engine::new().unwrap();
+    e.evaluate(g).unwrap();
+    export_langsommar(&e, g, &LangsommarRequest { folder, name })
+}
+
+/// The game's set: msset.rs's names, only the maps a prop wears, no .tres, no project needed.
 #[test]
-fn godot_imports_and_loads_the_exported_material() {
-    let Ok(godot) = find_godot(None) else {
-        panic!("this test needs Godot 4. Install it or set MS_GODOT.");
-    };
-    let d = project();
+fn langsommar_set_is_the_games_maps_by_the_games_names() {
+    let d = tempfile::tempdir().unwrap();
+    let folder = d.path().join("assets/candle/materials");
     let g = sample_graph(&[
         (0, "uniform_color"), (1, "normal_from_height"), (2, "perlin"), (3, "voronoi"),
         (4, "ao_from_height"), (5, "bricks"), (6, "uniform_color"), (7, "uniform_gray"),
         (8, "uniform_color"),
     ]);
-    let r = export(&g, d.path(), "materials/test", "all_maps").unwrap();
-    let res = r.res_path.clone();
+    let r = export_game(&g, &folder, "candle_wax").unwrap();
+    let mut names: Vec<String> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["candle_wax_albedo.png", "candle_wax_ao.png", "candle_wax_metallic.png", "candle_wax_normal.png", "candle_wax_roughness.png", "candle_wax_subsurface.png"]);
+    assert_eq!(r.skipped, [Channel::Height, Channel::Emission, Channel::Opacity]);
+    assert!(r.stale.is_empty());
+    // Colour maps are RGB (the albedo without the opacity's alpha), the rest gray.
+    for (file, colour) in [("albedo", png::ColorType::Rgb), ("subsurface", png::ColorType::Rgb), ("roughness", png::ColorType::Grayscale)] {
+        let dec = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(folder.join(format!("candle_wax_{file}.png"))).unwrap()));
+        assert_eq!(dec.read_info().unwrap().info().color_type, colour, "{file}");
+    }
+    assert!(would_overwrite(&LangsommarRequest { folder: &folder, name: "candle_wax" }));
+    assert!(!would_overwrite(&LangsommarRequest { folder: &folder, name: "other" }));
+}
 
-    let imp = Command::new(&godot)
-        .args(["--headless", "--import", "--path"])
-        .arg(d.path())
-        .output()
-        .unwrap();
-    let log = String::from_utf8_lossy(&imp.stdout).to_string() + &String::from_utf8_lossy(&imp.stderr);
-    assert!(imp.status.success(), "import failed:\n{log}");
-
-    let check = format!(r#"extends SceneTree
-func _initialize():
-	var m = load("{res}")
-	assert(m is StandardMaterial3D)
-	var ok = m.albedo_texture is Texture2D and m.normal_texture is Texture2D \
-		and m.roughness_texture is Texture2D and m.metallic_texture is Texture2D \
-		and m.ao_texture is Texture2D and m.heightmap_texture is Texture2D \
-		and m.emission_texture is Texture2D \
-		and m.subsurf_scatter_texture is Texture2D and m.subsurf_scatter_transmittance_texture is Texture2D \
-		and m.subsurf_scatter_texture == m.subsurf_scatter_transmittance_texture \
-		and m.subsurf_scatter_enabled and m.subsurf_scatter_transmittance_enabled \
-		and m.normal_enabled and m.ao_enabled and m.heightmap_enabled and m.emission_enabled \
-		and m.metallic == 1.0 and m.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA \
-		and m.albedo_texture.get_width() == 64
-	print("MATERIAL_CHECK=", ok)
-	quit()
-"#);
-    std::fs::write(d.path().join("check.gd"), check).unwrap();
-    let run = Command::new(&godot)
-        .args(["--headless", "--path"])
-        .arg(d.path())
-        .args(["--script", "check.gd"])
-        .output()
-        .unwrap();
-    let log = String::from_utf8_lossy(&run.stdout).to_string() + &String::from_utf8_lossy(&run.stderr);
-    assert!(log.contains("MATERIAL_CHECK=true"), "Godot rejected the material:\n{log}");
-    assert!(!log.contains("ERROR"), "Godot logged errors:\n{log}");
+#[test]
+fn langsommar_export_names_maps_left_from_an_earlier_export() {
+    let d = tempfile::tempdir().unwrap();
+    export_game(&sample_graph(&[(0, "perlin"), (2, "perlin")]), d.path(), "m").unwrap();
+    let r = export_game(&sample_graph(&[(0, "perlin")]), d.path(), "m").unwrap();
+    let req = LangsommarRequest { folder: d.path(), name: "m" };
+    assert_eq!(r.stale, [map_path(&req, Channel::Roughness)]);
+    assert!(map_path(&req, Channel::Roughness).is_file(), "named, never deleted");
+    assert!(matches!(export_game(&sample_graph(&[(5, "perlin")]), d.path(), "m"), Err(ExportError::NothingToExport)));
+    assert!(matches!(export_game(&sample_graph(&[(0, "perlin")]), d.path(), "../x"), Err(ExportError::BadName(_))));
 }

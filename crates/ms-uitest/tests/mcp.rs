@@ -1,5 +1,5 @@
 //! Drives the real application through `material-studio --mcp`, as Claude Code does.
-//! Needs a display and Godot 4. On headless Linux, run under `xvfb-run`.
+//! Needs a display and a GPU (the preview is Langsommar's renderer, in the app). On headless Linux, run under `xvfb-run`.
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -137,6 +137,7 @@ fn mcp_end_to_end() {
         let shot = c.ok("capture_preview", json!({"max_size": 128}));
         let (w, h) = png_size(&shot[1]);
         assert!(w <= 128 && h <= 128 && w.max(h) >= 64, "{w}x{h}");
+        assert!(shot[0]["text"].as_str().unwrap_or_default().contains("Langsommar"), "{:?}", shot[0]);
 
         c.ok("set_ui", json!({"select_node": red, "panel": "2d"}));
         let win = c.ok("screenshot_app", json!({"max_size": 400}));
@@ -152,6 +153,16 @@ fn mcp_end_to_end() {
         assert!(project.join("mats/red_albedo.png").is_file());
         assert!(project.join("mats/red_subsurface.png").is_file());
         assert!(c.err("export_to_godot", json!({"name": "red"})).contains("overwrite"));
+
+        // The game's map set, anywhere, by the game's names; height and emission never written.
+        let ex = c.json("export_for_langsommar", json!({"name": "red", "folder": "game_set"}));
+        // The new document's own outputs (normal, roughness, ao) and the two added here.
+        let names: Vec<String> = ex["textures"].as_array().unwrap().iter().map(|t| t.as_str().unwrap().rsplit('/').next().unwrap().to_string()).collect();
+        assert_eq!(names, ["red_albedo.png", "red_normal.png", "red_roughness.png", "red_ao.png", "red_subsurface.png"], "{ex}");
+        assert!(dir.path().join("game_set/red_albedo.png").is_file());
+        assert!(dir.path().join("game_set/red_subsurface.png").is_file());
+        assert!(!dir.path().join("game_set/red.tres").exists());
+        assert!(c.err("export_for_langsommar", json!({"name": "red"})).contains("overwrite"));
 
         // Each edit_graph call is one undo step.
         c.ok("undo", json!({}));

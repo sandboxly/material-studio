@@ -21,8 +21,8 @@ fn main() {
         e.load(&QUrl::from("qrc:/qt/qml/MaterialStudio/qml/Main.qml"));
     }
     let code = app.as_mut().map(|a| a.exec()).unwrap_or(1);
-    // Destroying the engine destroys the controller, which waits for the workers to stop
-    // Godot and clean up. process::exit would skip all of that if it ran first.
+    // Destroying the engine destroys the controller, which waits for the workers to release
+    // the GPU and clean up. process::exit would skip all of that if it ran first.
     drop(engine);
     drop(app);
     std::process::exit(code);

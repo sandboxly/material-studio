@@ -1,0 +1,16 @@
+[package]
+name = "ms-preview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ms-graph.workspace = true
+ms-engine.workspace = true
+# Langsommar's renderer: the game's ls_render crate, a path dependency on the sibling checkout
+# for now (a git dependency at a pinned rev later). No world, audio or UI crates come with it.
+ls_render = { path = "../../../gamedev/langsommar/engine/crates/ls_render", optional = true }
+
+[features]
+# On in the app (ms-app); the backend and the MCP crates depend on the interface alone.
+langsommar = ["dep:ls_render"]

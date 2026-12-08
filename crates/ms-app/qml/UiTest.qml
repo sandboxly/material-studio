@@ -60,11 +60,6 @@ Item {
     function shot(name) {
         if (shots !== "") shell.grabToImage(r => r.saveToFile(shots + "/" + name + ".png"));
     }
-    function clickRenderer(i) {
-        const seg = findNamed(preview, "renderers");
-        const b = seg.children[i];
-        click(b.mapToItem(null, b.width / 2, b.height / 2));
-    }
 
     Timer {
         id: runner
@@ -102,7 +97,8 @@ Item {
         shots = ctl.testEnv("MS_UITEST_DIR");
         step("first evaluation shows thumbnails", () => { window.raise(); window.requestActivate(); },
              () => ctl.thumbRev > 0 && canvas.graph.nodes.length > 0);
-        step("preview shows a Godot frame", () => {}, () => ctl.previewState === "running" && ctl.previewRev > 0);
+        step("preview shows a frame from the game's renderer", () => {}, () => ctl.previewState === "running" && ctl.previewRev > 0
+             && ctl.previewMessage.indexOf("Langsommar") === 0);
         step("frame all fits every node inside the canvas", () => canvas.frameAll(), () => {
             for (const n of canvas.graph.nodes) {
                 const a = canvas.toScreen(canvas.positions[n.id].x, canvas.positions[n.id].y);
@@ -196,17 +192,16 @@ Item {
         }, () => addPopup.opened);
         step("Escape closes node search", () => ctl.testKey(Qt.Key_Escape), () => !addPopup.visible);
 
-        // Every renderer through the actual buttons.
-        const names = ["forward_plus", "mobile", "gl_compatibility"];
-        const labels = ["Forward+", "Mobile", "Compatibility"];
-        for (let i = 2; i >= 0; i--) {
-            step("switch to " + labels[i], () => { rev0 = ctl.previewRev; clickRenderer(i); }, () => {
-                return ctl.renderer === i && ctl.previewState === "running"
-                    && ctl.previewMessage.indexOf(labels[i]) === 0 && ctl.previewRev > rev0 + 2;
+        // Every environment, the backlit one included, through the panel's own control path.
+        const envs = ["studio", "outdoor", "sunset", "neutral", "backlit"];
+        for (const e of envs) {
+            step("environment " + e, () => { rev0 = ctl.previewRev; ctl.setEnvironment(e); }, () => {
+                return ctl.previewEnvironment === e && ctl.previewState === "running" && ctl.previewRev > rev0 + 2;
             });
-            step("screenshot " + labels[i], () => { canvas.frameAll(); shot("renderer_" + names[i]); });
-            step("settle " + labels[i], () => { rev0 = Date.now(); }, () => Date.now() > rev0 + 400);
+            step("settle " + e, () => { rev0 = Date.now(); }, () => Date.now() > rev0 + 400);
+            step("screenshot " + e, () => { canvas.frameAll(); shot("preview_" + e); });
         }
+        step("orbit redraws", () => { rev0 = ctl.previewRev; ctl.orbit(40, 10); }, () => ctl.previewRev > rev0);
 
         // The remaining panels, with a real selection, for review by eye.
         step("select the gradient map", () => {
@@ -250,6 +245,15 @@ Item {
                 return ctl.lastExport.indexOf("res://mats/ui_test.tres") >= 0;
             });
             step("overwrite is detected", () => {}, () => ctl.exportWouldOverwrite("mats", "ui_test"));
+            step("export the game's set", () => {
+                ctl.chooseLangsommarFolder(dirUrl + "/game_set");
+                assert(!ctl.langsommarWouldOverwrite("ui_test"), "unexpected existing set");
+                ctl.exportLangsommar("ui_test");
+            }, () => {
+                assert(ctl.errorText === "", ctl.errorText);
+                return ctl.lastExport.indexOf("Langsommar set") >= 0;
+            });
+            step("the game's set exists", () => {}, () => ctl.langsommarWouldOverwrite("ui_test"));
             step("a corrupt file reports an error and keeps the document", () => {
                 saved = ctl.currentGraphJson();
                 ctl.openFile(dirUrl + "/corrupt.msgraph");

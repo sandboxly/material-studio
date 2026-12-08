@@ -161,7 +161,7 @@ ApplicationWindow {
                 currentIndex: sizes.indexOf(controller.resolution)
                 onActivated: i => controller.changeResolution(sizes[i])
             }
-            TextButton { primary: true; text: "Export to Godot"; onClicked: exportDialog.open() }
+            TextButton { primary: true; text: "Export"; onClicked: exportDialog.open() }
         }
     }
 

@@ -58,15 +58,17 @@ pub fn to_mcp(r: ToolResult) -> Value {
 
 /// Sent with `initialize`; agents read it before choosing tools.
 pub const INSTRUCTIONS: &str = "\
-Material Studio is a node-based editor for procedural, tileable PBR materials with a live Godot \
-preview. The person watches the app while you work: every change shows on screen and is one \
+Material Studio is a node-based editor for procedural, tileable PBR materials with a live 3D \
+preview drawn by Langsommar's own renderer (the game's shaders, sun, sky, fog and grade), so a \
+material looks there as it will in the game. The person watches the app while you work: every change shows on screen and is one \
 undo step they can revert.
 
 A good loop: get_document to see what is open; list_node_types once to learn the nodes; \
 edit_graph to build or change the graph (string refs name new nodes within one call; finish \
 large additions with an auto_layout operation); get_image on a node or a material channel to \
-check a result (tiled: true shows seams); capture_preview to see the material lit in Godot; \
-save_document or export_to_godot when the person wants it kept.
+check a result (tiled: true shows seams); capture_preview to see the material lit as in the game; \
+save_document, export_for_langsommar (the game's map set) or export_to_godot when the person \
+wants it kept.
 
 Material output nodes (kind `output`) choose their PBR map with the `channel` parameter. \
 Subsurface is a colour map of light passing through the material: its hue is the colour the \
@@ -94,11 +96,7 @@ fn tool(name: &str, title: &str, description: &str, props: Value, required: &[&s
 const NODE_REF: &str = "Node id (integer), or the string ref of a node added earlier in this call.";
 
 pub const CHANNELS: [&str; ms_graph::Channel::ALL.len()] = ms_graph::Channel::IDS;
-pub const RENDERERS: [&str; 3] = ["forward_plus", "mobile", "compatibility"];
-pub const MESHES: [&str; 5] = ["sphere", "cube", "plane", "cylinder", "torus"];
-/// "backlit" puts the sun behind the mesh as seen from the camera: it shows the Subsurface
-/// channel, which only lights surfaces facing away from the light.
-pub const ENVIRONMENTS: [&str; 5] = ["studio", "outdoor", "sunset", "neutral", "backlit"];
+pub use ms_preview::{ENVIRONMENTS, MESHES};
 
 pub fn list() -> Vec<Value> {
     let node_ref = json!({"type": ["integer", "string"], "description": NODE_REF});
@@ -223,11 +221,13 @@ pub fn list() -> Vec<Value> {
         tool(
             "set_preview",
             "Set preview",
-            "Changes the 3D preview: Godot renderer, mesh, lighting environment, texture repeats (uv_scale) \
-             and camera (yaw in radians, pitch from -1.5 to 1.5, distance from 0.8 to 12). restart \
-             restarts Godot. Returns the preview's settings and status.",
+            "Changes the 3D preview (Langsommar's renderer): mesh, lighting environment, texture \
+             repeats (uv_scale) and camera (yaw in radians, pitch from -1.5 to 1.5, distance from 0.8 \
+             to 12). Environments: studio (the game's afternoon, the key light from the upper left of \
+             the view), outdoor (the island's afternoon sun), sunset, backlit (the sun behind the mesh \
+             as the camera orbits: judge Subsurface with it) and neutral (the day's fill alone). \
+             restart remakes the renderer. Returns the preview's settings and status.",
             json!({
-                "renderer": {"type": "string", "enum": RENDERERS},
                 "mesh": {"type": "string", "enum": MESHES},
                 "environment": {"type": "string", "enum": ENVIRONMENTS},
                 "uv_scale": {"type": "number", "exclusiveMinimum": 0, "maximum": 64},
@@ -242,8 +242,9 @@ pub fn list() -> Vec<Value> {
         tool(
             "capture_preview",
             "Capture preview",
-            "Waits until the Godot preview has drawn the current material and settings, then returns it \
-             as a PNG with the renderer in use.",
+            "Waits until the 3D preview (Langsommar's renderer, as the game shades a prop) has drawn \
+             the current material and settings and its antialiasing has settled, then returns it as a \
+             PNG with the renderer's status line.",
             json!({"max_size": {"type": "integer", "minimum": 64, "maximum": 4096, "default": 1024}}),
             &[],
             true,
@@ -282,6 +283,25 @@ pub fn list() -> Vec<Value> {
                 "name": {"type": "string", "description": "Letters, digits, _ and -."},
                 "project": {"type": "string"},
                 "subfolder": {"type": "string", "description": "Folder inside the project. Defaults to the last one used."},
+                "overwrite": {"type": "boolean", "default": false},
+            }),
+            &["name"],
+            false,
+        ),
+        tool(
+            "export_for_langsommar",
+            "Export for Langsommar",
+            "Bakes the maps the game wears on a prop and writes them as Langsommar's map set, \
+             <folder>/<name>_<map>.png for albedo, normal, roughness, metallic, ao and subsurface \
+             (the names the game's msset.rs reads; no .tres). folder is any folder, e.g. \
+             <langsommar>/game/assets/<thing>/materials; without it the folder used last is used, and \
+             a given one is remembered. Reports the files, the connected channels not written \
+             (height, emission, opacity: the game does not read them) and stale files of the set \
+             whose channel is no longer connected. Refuses to replace existing files unless \
+             overwrite is true.",
+            json!({
+                "name": {"type": "string", "description": "The set's name. Letters, digits, _ and -."},
+                "folder": {"type": "string"},
                 "overwrite": {"type": "boolean", "default": false},
             }),
             &["name"],

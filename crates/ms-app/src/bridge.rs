@@ -33,11 +33,11 @@ pub mod qobject {
         #[qproperty(i32, preview_rev, cxx_name = "previewRev")]
         #[qproperty(QString, preview_state, cxx_name = "previewState")]
         #[qproperty(QString, preview_message, cxx_name = "previewMessage")]
-        #[qproperty(i32, renderer)]
         #[qproperty(QString, status_text, cxx_name = "statusText")]
         #[qproperty(QString, error_text, cxx_name = "errorText")]
         #[qproperty(QString, export_project, cxx_name = "exportProject")]
         #[qproperty(QString, export_subfolder, cxx_name = "exportSubfolder")]
+        #[qproperty(QString, langsommar_folder, cxx_name = "langsommarFolder")]
         #[qproperty(QString, last_export, cxx_name = "lastExport")]
         #[qproperty(QString, screenshot_path, cxx_name = "screenshotPath")]
         #[qproperty(QString, preview_mesh, cxx_name = "previewMesh")]
@@ -82,8 +82,6 @@ pub mod qobject {
         fn save_as(self: Pin<&mut Controller>, url: &QUrl) -> bool;
         #[qinvokable] #[cxx_name = "changeResolution"]
         fn set_graph_resolution(self: Pin<&mut Controller>, size: i32);
-        #[qinvokable] #[cxx_name = "setRendererIndex"]
-        fn set_renderer_index(self: Pin<&mut Controller>, index: i32);
         #[qinvokable] #[cxx_name = "setMesh"]
         fn set_mesh(self: Pin<&mut Controller>, name: &QString);
         #[qinvokable] #[cxx_name = "setEnvironment"]
@@ -96,14 +94,19 @@ pub mod qobject {
         fn set_preview_size(self: Pin<&mut Controller>, w: i32, h: i32);
         #[qinvokable] #[cxx_name = "restartPreview"]
         fn restart_preview(self: Pin<&mut Controller>);
-        #[qinvokable] #[cxx_name = "chooseGodot"]
-        fn choose_godot(self: Pin<&mut Controller>, url: &QUrl);
         #[qinvokable] #[cxx_name = "chooseExportProject"]
         fn set_export_project_url(self: Pin<&mut Controller>, url: &QUrl);
         #[qinvokable] #[cxx_name = "exportWouldOverwrite"]
         fn export_would_overwrite(self: &Controller, subfolder: &QString, name: &QString) -> bool;
         #[qinvokable] #[cxx_name = "exportMaterial"]
         fn export_material(self: Pin<&mut Controller>, subfolder: &QString, name: &QString);
+        #[qinvokable] #[cxx_name = "chooseLangsommarFolder"]
+        fn set_langsommar_folder_url(self: Pin<&mut Controller>, url: &QUrl);
+        #[qinvokable] #[cxx_name = "langsommarWouldOverwrite"]
+        fn langsommar_would_overwrite(self: &Controller, name: &QString) -> bool;
+        /// Langsommar's map set (`<name>_<map>.png`) into the chosen folder.
+        #[qinvokable] #[cxx_name = "exportLangsommar"]
+        fn export_langsommar(self: Pin<&mut Controller>, name: &QString);
     }
 
     extern "RustQt" {
@@ -126,9 +129,10 @@ use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QUrl};
 use ms_backend::worker::PreviewStatus;
-use ms_backend::{catalogue, sample, settings, Backend, ExportJob, Settings, UiEvent};
-use ms_godot::export::material_path;
-use ms_godot::{ExportRequest, Renderer};
+use ms_backend::{catalogue, sample, Backend, ExportJob, ExportTarget, Settings, UiEvent};
+use ms_export::export::material_path;
+use ms_export::langsommar::would_overwrite;
+use ms_export::{ExportRequest, LangsommarRequest};
 use ms_graph::{Document, Graph, NodeId, ParamValue};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -146,11 +150,11 @@ pub struct ControllerRust {
     preview_rev: i32,
     preview_state: QString,
     preview_message: QString,
-    renderer: i32,
     status_text: QString,
     error_text: QString,
     export_project: QString,
     export_subfolder: QString,
+    langsommar_folder: QString,
     last_export: QString,
     screenshot_path: QString,
     preview_mesh: QString,
@@ -186,11 +190,11 @@ impl Default for ControllerRust {
             preview_rev: 0,
             preview_state: QString::from("starting"),
             preview_message: QString::default(),
-            renderer: 0,
             status_text: QString::default(),
             error_text: QString::default(),
             export_project: QString::default(),
             export_subfolder: QString::from("materials"),
+            langsommar_folder: QString::default(),
             last_export: QString::default(),
             screenshot_path: QString::default(),
             preview_mesh: QString::from("sphere"),
@@ -216,10 +220,6 @@ pub(crate) fn q(s: impl AsRef<str>) -> QString {
 
 fn node_id(id: i32) -> NodeId {
     NodeId(id as u64)
-}
-
-fn renderer_from(i: i32) -> Renderer {
-    Renderer::ALL.get(i.max(0) as usize).copied().unwrap_or(Renderer::ForwardPlus)
 }
 
 fn local_path(url: &QUrl) -> Option<PathBuf> {
@@ -263,16 +263,13 @@ impl qobject::Controller {
             }
             UiEvent::Preview(status) => {
                 let (state, message) = match status {
-                    PreviewStatus::Starting(r) => ("starting", format!("Starting {}", r.label())),
-                    PreviewStatus::Running { renderer, method, driver, adapter, version } => {
-                        let msg = if method == renderer.method() {
-                            format!("{} on {adapter} ({driver}), Godot {version}", renderer.label())
-                        } else {
-                            format!(
-                                "{} is unavailable here, so Godot fell back to {method} on {adapter}",
-                                renderer.label()
-                            )
-                        };
+                    PreviewStatus::Starting => ("starting", "Starting the game's renderer".to_string()),
+                    PreviewStatus::Running { renderer, adapter, unseen } => {
+                        let mut msg = format!("{renderer}'s renderer on {adapter}");
+                        if !unseen.is_empty() {
+                            let names: Vec<&str> = unseen.iter().map(|c| c.label()).collect();
+                            msg += &format!(". Not worn in the game, so not shown: {}", names.join(", "));
+                        }
                         ("running", msg)
                     }
                     PreviewStatus::Stopped(m) => ("stopped", m),
@@ -280,8 +277,8 @@ impl qobject::Controller {
                 self.as_mut().set_preview_state(q(state));
                 self.as_mut().set_preview_message(q(message));
             }
-            UiEvent::Exported { res_path, textures } => {
-                self.as_mut().set_last_export(q(format!("Exported {res_path} with {textures} textures")));
+            UiEvent::Exported { what, textures } => {
+                self.as_mut().set_last_export(q(format!("Exported {what} with {textures} textures")));
                 self.as_mut().set_error_text(QString::default());
             }
             UiEvent::Error(m) => self.as_mut().set_error_text(q(m)),
@@ -299,7 +296,9 @@ impl qobject::Controller {
         if let Some(s) = &loaded.export_subfolder {
             self.as_mut().set_export_subfolder(q(s));
         }
-        let godot = loaded.godot_path.clone();
+        if let Some(p) = &loaded.langsommar_folder {
+            self.as_mut().set_langsommar_folder(q(p.to_string_lossy()));
+        }
         self.as_mut().rust_mut().settings = loaded;
         if let Some(p) = std::env::var_os("MS_SCREENSHOT") {
             self.as_mut().set_screenshot_path(q(p.to_string_lossy()));
@@ -333,8 +332,7 @@ impl qobject::Controller {
                 });
             }
         });
-        let renderer = renderer_from(*self.renderer());
-        let backend = Backend::spawn(renderer, self.settings.godot_path.clone().or(godot), sink);
+        let backend = Backend::spawn(ms_preview::default_factory(), sink);
         self.as_mut().rust_mut().backend = Some(backend);
         self.as_mut().start_mcp();
         self.as_mut().refresh(true);
@@ -587,13 +585,6 @@ impl qobject::Controller {
         self.refresh(false);
     }
 
-    pub fn set_renderer_index(mut self: Pin<&mut Self>, index: i32) {
-        self.as_mut().set_renderer(index);
-        if let Some(b) = &self.backend {
-            b.set_renderer(renderer_from(index));
-        }
-    }
-
     pub fn set_mesh(mut self: Pin<&mut Self>, name: &QString) {
         self.as_mut().set_preview_mesh(name.clone());
         if let Some(b) = &self.backend {
@@ -652,18 +643,6 @@ impl qobject::Controller {
         }
     }
 
-    pub fn choose_godot(mut self: Pin<&mut Self>, url: &QUrl) {
-        let Some(path) = local_path(url) else {
-            return self.fail("Choose a file on this computer.");
-        };
-        let path = settings::resolve_godot_path(path);
-        self.as_mut().rust_mut().settings.godot_path = Some(path.clone());
-        self.as_mut().persist();
-        if let Some(b) = &self.backend {
-            b.set_godot_path(Some(path));
-        }
-    }
-
     pub fn set_export_project_url(mut self: Pin<&mut Self>, url: &QUrl) {
         let Some(path) = local_path(url) else {
             return self.fail("Choose a folder on this computer.");
@@ -682,14 +661,39 @@ impl qobject::Controller {
     pub fn export_material(mut self: Pin<&mut Self>, subfolder: &QString, name: &QString) {
         let job = ExportJob {
             graph: self.graph_for_engine(),
-            project: PathBuf::from(self.export_project().to_string()),
-            subfolder: subfolder.to_string(),
             name: name.to_string(),
+            target: ExportTarget::Godot { project: PathBuf::from(self.export_project().to_string()), subfolder: subfolder.to_string() },
         };
-        self.as_mut().rust_mut().settings.export_subfolder = Some(job.subfolder.clone());
+        self.as_mut().rust_mut().settings.export_subfolder = Some(subfolder.to_string());
         self.as_mut().set_export_subfolder(subfolder.clone());
         self.as_mut().set_last_export(QString::default());
         self.as_mut().persist();
+        if let Some(b) = &self.backend {
+            b.export(job);
+        }
+    }
+
+    pub fn set_langsommar_folder_url(mut self: Pin<&mut Self>, url: &QUrl) {
+        let Some(path) = local_path(url) else {
+            return self.fail("Choose a folder on this computer.");
+        };
+        self.as_mut().set_langsommar_folder(q(path.to_string_lossy()));
+        self.as_mut().rust_mut().settings.langsommar_folder = Some(path);
+        self.persist();
+    }
+
+    pub fn langsommar_would_overwrite(&self, name: &QString) -> bool {
+        let folder = PathBuf::from(self.langsommar_folder().to_string());
+        would_overwrite(&LangsommarRequest { folder: &folder, name: &name.to_string() })
+    }
+
+    pub fn export_langsommar(mut self: Pin<&mut Self>, name: &QString) {
+        let job = ExportJob {
+            graph: self.graph_for_engine(),
+            name: name.to_string(),
+            target: ExportTarget::Langsommar { folder: PathBuf::from(self.langsommar_folder().to_string()) },
+        };
+        self.as_mut().set_last_export(QString::default());
         if let Some(b) = &self.backend {
             b.export(job);
         }

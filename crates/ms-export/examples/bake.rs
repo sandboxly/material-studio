@@ -2,7 +2,7 @@
 //! (2026-12-02, the stone tools': tileable surfaces baked to files that a second graph reads
 //! back through Image Input nodes):
 //!
-//!   cargo run --release -p ms-godot --example bake -- <graph.msgraph> <out-dir> <prefix> [--16]
+//!   cargo run --release -p ms-export --example bake -- <graph.msgraph> <out-dir> <prefix> [--16]
 //!
 //! Writes `<prefix>_<channel>.png` for every material output (albedo, normal, roughness, ...):
 //! the colour channels (base colour, normal, emission, subsurface: `Channel::is_color`) as 8-bit

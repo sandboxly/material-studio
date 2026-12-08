@@ -1,10 +1,10 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs
 import MaterialStudio
 
-// 3D shows the material in real Godot. 2D shows the selected node's full-size output.
+// 3D shows the material drawn by Langsommar's own renderer, as the game shades a prop. 2D shows
+// the selected node's full-size output.
 Rectangle {
     id: root
     required property var ctl
@@ -15,12 +15,6 @@ Rectangle {
 
     readonly property var meshes: [["Sphere", "sphere"], ["Cube", "cube"], ["Plane", "plane"], ["Cylinder", "cylinder"], ["Torus", "torus"]]
     readonly property var envs: [["Studio", "studio"], ["Outdoor", "outdoor"], ["Sunset", "sunset"], ["Neutral", "neutral"], ["Backlit", "backlit"]]
-
-    FileDialog {
-        id: godotDialog
-        title: "Choose the Godot 4 application"
-        onAccepted: root.ctl.chooseGodot(selectedFile)
-    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -34,13 +28,6 @@ Rectangle {
                 onPicked: i => root.mode = i
             }
             Item { Layout.fillWidth: true }
-            Segmented {
-                objectName: "renderers"
-                visible: root.mode === 0
-                options: ["Forward+", "Mobile", "Compatibility"]
-                current: root.ctl.renderer
-                onPicked: i => root.ctl.setRendererIndex(i)
-            }
             CheckBox {
                 id: tileBox
                 visible: root.mode === 1
@@ -138,7 +125,6 @@ Rectangle {
                         visible: root.ctl.previewState === "stopped"
                         Layout.alignment: Qt.AlignHCenter
                         TextButton { text: "Restart preview"; onClicked: root.ctl.restartPreview() }
-                        TextButton { text: "Choose Godot"; onClicked: godotDialog.open() }
                     }
                 }
             }

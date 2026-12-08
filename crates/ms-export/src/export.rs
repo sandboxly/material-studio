@@ -1,6 +1,9 @@
-use crate::material::{collect_maps, material_spec, Map, ScalarValue};
-use crate::GodotError;
-use ms_engine::Engine;
+//! The Godot export: a StandardMaterial3D `.tres` and its PNGs, written into a Godot project.
+//! Plain file writing; nothing here runs Godot.
+use crate::material::{material_spec, ScalarValue};
+use crate::png_out::{encode_png, write_atomic};
+use crate::{valid_name, ExportError};
+use ms_engine::{collect_maps, Engine};
 use ms_graph::{Channel, Graph};
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
@@ -26,19 +29,17 @@ pub fn material_path(req: &ExportRequest) -> PathBuf {
     req.project.join(req.subfolder).join(format!("{}.tres", req.name))
 }
 
-fn check_request(req: &ExportRequest) -> Result<(), GodotError> {
+fn check_request(req: &ExportRequest) -> Result<(), ExportError> {
     if !req.project.join("project.godot").is_file() {
-        return Err(GodotError::NotAProject(req.project.display().to_string()));
+        return Err(ExportError::NotAProject(req.project.display().to_string()));
     }
-    let valid = !req.name.is_empty()
-        && req.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    if !valid {
-        return Err(GodotError::BadName(req.name.into()));
+    if !valid_name(req.name) {
+        return Err(ExportError::BadName(req.name.into()));
     }
     let sub = Path::new(req.subfolder);
     let inside = sub.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
     if !inside || req.subfolder.contains('\\') || req.subfolder.contains('"') {
-        return Err(GodotError::BadSubfolder(req.subfolder.into()));
+        return Err(ExportError::BadSubfolder(req.subfolder.into()));
     }
     Ok(())
 }
@@ -60,11 +61,11 @@ fn res_path(subfolder: &str, file: &str) -> String {
 
 /// Writes PNG textures and a `.tres` `StandardMaterial3D` into a Godot project. Writes go
 /// through a temp file and rename, so a running Godot editor never imports a partial file.
-pub fn export_material(engine: &Engine, g: &Graph, req: &ExportRequest) -> Result<ExportReport, GodotError> {
+pub fn export_material(engine: &Engine, g: &Graph, req: &ExportRequest) -> Result<ExportReport, ExportError> {
     check_request(req)?;
     let (maps, has_opacity) = collect_maps(engine, g)?;
     if maps.is_empty() {
-        return Err(GodotError::NothingToExport);
+        return Err(ExportError::NothingToExport);
     }
     let dir = req.project.join(req.subfolder);
     std::fs::create_dir_all(&dir)?;
@@ -86,39 +87,6 @@ pub fn export_material(engine: &Engine, g: &Graph, req: &ExportRequest) -> Resul
         textures,
         res_path: res_path(req.subfolder, &format!("{}.tres", req.name)),
     })
-}
-
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
-}
-
-/// Grayscale channels are written as 1-channel PNGs, which are smaller and read correctly
-/// through Godot's default red texture channel. Everything exports at 8 bits per channel.
-fn encode_png(m: &Map, has_opacity: bool) -> Result<Vec<u8>, GodotError> {
-    let is_color = m.channel.is_color();
-    let keep_alpha = m.channel == Channel::BaseColor && has_opacity;
-    let (color, data): (png::ColorType, Vec<u8>) = if keep_alpha {
-        (png::ColorType::Rgba, m.image.rgba.clone())
-    } else if is_color {
-        (png::ColorType::Rgb, m.image.rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect())
-    } else {
-        (png::ColorType::Grayscale, m.image.rgba.chunks_exact(4).map(|p| p[0]).collect())
-    };
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, m.image.width, m.image.height);
-    enc.set_color(color);
-    enc.set_depth(png::BitDepth::Eight);
-    let e = |e: png::EncodingError| GodotError::Png(e.to_string());
-    let mut w = enc.write_header().map_err(e)?;
-    w.write_image_data(&data).map_err(e)?;
-    w.finish().map_err(e)?;
-    Ok(out)
 }
 
 /// Renders the Godot text resource. `files` maps channels to `res://` paths.

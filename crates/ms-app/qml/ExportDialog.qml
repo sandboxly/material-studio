@@ -7,7 +7,10 @@ import MaterialStudio
 Dialog {
     id: dlg
     required property var ctl
-    title: "Export to Godot"
+    title: "Export"
+    // 0: Langsommar's map set, 1: a Godot StandardMaterial3D.
+    property int target: 0
+    readonly property bool game: target === 0
     modal: true
     width: 460
     anchors.centerIn: Overlay.overlay
@@ -27,6 +30,11 @@ Dialog {
         title: "Choose the folder that contains project.godot"
         onAccepted: dlg.ctl.chooseExportProject(selectedFolder)
     }
+    FolderDialog {
+        id: gameFolder
+        title: "Choose the folder for the set, e.g. game/assets/<thing>/materials"
+        onAccepted: dlg.ctl.chooseLangsommarFolder(selectedFolder)
+    }
 
     component Field: TextField {
         Layout.fillWidth: true
@@ -41,14 +49,27 @@ Dialog {
 
     contentItem: ColumnLayout {
         spacing: 6
-        Label2 { text: "Godot project" }
+        Segmented {
+            objectName: "exportTarget"
+            options: ["Langsommar", "Godot"]
+            current: dlg.target
+            onPicked: i => { dlg.target = i; dlg.confirmOverwrite = false; }
+        }
+        Label2 { visible: dlg.game; Layout.topMargin: 6; text: "Folder (the game reads <name>_albedo.png, _normal, _roughness, _metallic, _ao, _subsurface)"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         RowLayout {
+            visible: dlg.game
+            Field { readOnly: true; text: dlg.ctl.langsommarFolder; placeholderText: "No folder chosen"; placeholderTextColor: Theme.muted }
+            TextButton { text: "Choose"; onClicked: gameFolder.open() }
+        }
+        Label2 { visible: !dlg.game; Layout.topMargin: 6; text: "Godot project" }
+        RowLayout {
+            visible: !dlg.game
             Field { readOnly: true; text: dlg.ctl.exportProject; placeholderText: "No project chosen"; placeholderTextColor: Theme.muted }
             TextButton { text: "Choose"; onClicked: folder.open() }
         }
-        Label2 { text: "Folder inside the project"; Layout.topMargin: 6 }
-        Field { id: subField; text: dlg.ctl.exportSubfolder; onTextEdited: dlg.confirmOverwrite = false }
-        Label2 { text: "Material name"; Layout.topMargin: 6 }
+        Label2 { visible: !dlg.game; text: "Folder inside the project"; Layout.topMargin: 6 }
+        Field { id: subField; visible: !dlg.game; text: dlg.ctl.exportSubfolder; onTextEdited: dlg.confirmOverwrite = false }
+        Label2 { text: dlg.game ? "Set name" : "Material name"; Layout.topMargin: 6 }
         Field { id: nameField; onTextEdited: dlg.confirmOverwrite = false }
         Text {
             visible: dlg.confirmOverwrite
@@ -87,14 +108,19 @@ Dialog {
             Layout.bottomMargin: 12
             primary: true
             text: "Export"
-            enabled: dlg.ctl.exportProject !== "" && nameField.text !== ""
+            enabled: (dlg.game ? dlg.ctl.langsommarFolder : dlg.ctl.exportProject) !== "" && nameField.text !== ""
             onClicked: {
-                if (!dlg.confirmOverwrite && dlg.ctl.exportWouldOverwrite(subField.text, nameField.text)) {
+                const exists = dlg.game ? dlg.ctl.langsommarWouldOverwrite(nameField.text)
+                                        : dlg.ctl.exportWouldOverwrite(subField.text, nameField.text);
+                if (!dlg.confirmOverwrite && exists) {
                     dlg.confirmOverwrite = true;
                     return;
                 }
                 dlg.confirmOverwrite = false;
-                dlg.ctl.exportMaterial(subField.text, nameField.text);
+                if (dlg.game)
+                    dlg.ctl.exportLangsommar(nameField.text);
+                else
+                    dlg.ctl.exportMaterial(subField.text, nameField.text);
             }
         }
     }

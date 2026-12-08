@@ -5,12 +5,13 @@ use crate::bridge::q;
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use ms_godot::export::material_path;
-use ms_godot::ExportRequest;
+use ms_export::export::material_path;
+use ms_export::langsommar::would_overwrite;
+use ms_export::{ExportRequest, LangsommarRequest};
 use ms_graph::{Channel, NodeId};
 use ms_mcp::image::{fit, tile2x2, Rgba};
 use ms_mcp::link::Listener;
-use ms_mcp::tools::{image, json_text, text, to_mcp, Args, Content, CHANNELS, ENVIRONMENTS, MESHES, RENDERERS};
+use ms_mcp::tools::{image, json_text, text, to_mcp, Args, Content, CHANNELS, ENVIRONMENTS, MESHES};
 use ms_mcp::{ops, Step, ToolResult};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -75,6 +76,7 @@ impl Controller {
             "capture_preview" => return self.mcp_capture(&args),
             "screenshot_app" => return self.mcp_screenshot(&args),
             "export_to_godot" => return self.mcp_export(&args),
+            "export_for_langsommar" => return self.mcp_export_langsommar(&args),
             other => Err(format!("Unknown tool `{other}`.")),
         };
         Step::Done(r)
@@ -84,7 +86,7 @@ impl Controller {
         json!({
             "state": self.preview_state().to_string(),
             "message": self.preview_message().to_string(),
-            "renderer": RENDERERS.get(*self.renderer() as usize).copied().unwrap_or("forward_plus"),
+            "renderer": "langsommar",
             "mesh": self.preview_mesh().to_string(),
             "environment": self.preview_environment().to_string(),
             "uv_scale": *self.preview_uv_scale(),
@@ -107,6 +109,7 @@ impl Controller {
             "export": {
                 "project": self.export_project().to_string(),
                 "subfolder": self.export_subfolder().to_string(),
+                "langsommar_folder": self.langsommar_folder().to_string(),
                 "last": self.last_export().to_string(),
             },
         });
@@ -191,7 +194,6 @@ impl Controller {
     fn mcp_set_preview(mut self: Pin<&mut Self>, args: &Value) -> ToolResult {
         let a = Args::of(args)?;
         // Check everything before changing anything.
-        let renderer = a.choice("renderer", &RENDERERS)?;
         let mesh = a.choice("mesh", &MESHES)?;
         let env = a.choice("environment", &ENVIRONMENTS)?;
         let uv = a.f32("uv_scale")?;
@@ -201,10 +203,6 @@ impl Controller {
         let (yaw, pitch, distance) = (a.f32("yaw")?, a.f32("pitch")?, a.f32("distance")?);
         let restart = a.bool("restart")?.unwrap_or(false);
 
-        if let Some(r) = renderer {
-            let i = RENDERERS.iter().position(|x| *x == r).unwrap() as i32;
-            self.as_mut().set_renderer_index(i);
-        }
         if let Some(m) = mesh {
             self.as_mut().set_mesh(&q(m));
         }
@@ -378,19 +376,59 @@ impl Controller {
             self.as_mut().set_export_subfolder(q(&subfolder));
             self.as_mut().set_last_export(QString::default());
             self.as_mut().persist();
-            let job = ms_backend::ExportJob { graph: self.graph_for_engine(), project, subfolder, name };
+            let job = ms_backend::ExportJob {
+                graph: self.graph_for_engine(),
+                name,
+                target: ms_backend::ExportTarget::Godot { project, subfolder },
+            };
             let b = self.backend.as_ref().ok_or("The app is still starting.")?;
             Ok(b.export_with_reply(job))
         })();
         match r {
             Err(e) => Step::Done(Err(e)),
-            Ok(rx) => Step::Wait(Box::new(move || {
-                let report = wait(rx, 600, "the export")?;
-                json_text(&json!({
+            Ok(rx) => Step::Wait(Box::new(move || match wait(rx, 600, "the export")? {
+                ms_backend::ExportReport::Godot(report) => json_text(&json!({
                     "material": report.res_path,
                     "file": report.material.to_string_lossy(),
                     "textures": report.textures.iter().map(|t| t.to_string_lossy()).collect::<Vec<_>>(),
-                }))
+                })),
+                ms_backend::ExportReport::Langsommar(_) => Err("unexpected export kind".into()),
+            })),
+        }
+    }
+
+    fn mcp_export_langsommar(mut self: Pin<&mut Self>, args: &Value) -> Step {
+        let r = (|| {
+            let a = Args::of(args)?;
+            let name = a.str("name")?.ok_or("`name` is missing.")?.to_string();
+            if let Some(f) = a.str("folder")? {
+                let f = std::path::absolute(f).map_err(|e| e.to_string())?;
+                self.as_mut().set_langsommar_folder(q(f.to_string_lossy()));
+                self.as_mut().rust_mut().settings.langsommar_folder = Some(f);
+                self.as_mut().persist();
+            }
+            let folder = self.langsommar_folder().to_string();
+            if folder.is_empty() {
+                return Err("No folder has been chosen yet, so give `folder`.".into());
+            }
+            let folder = PathBuf::from(folder);
+            if would_overwrite(&LangsommarRequest { folder: &folder, name: &name }) && !a.bool("overwrite")?.unwrap_or(false) {
+                return Err(format!("{}/{name}_*.png already exist. Pass overwrite: true to replace them.", folder.display()));
+            }
+            self.as_mut().set_last_export(QString::default());
+            let job = ms_backend::ExportJob { graph: self.graph_for_engine(), name, target: ms_backend::ExportTarget::Langsommar { folder } };
+            let b = self.backend.as_ref().ok_or("The app is still starting.")?;
+            Ok(b.export_with_reply(job))
+        })();
+        match r {
+            Err(e) => Step::Done(Err(e)),
+            Ok(rx) => Step::Wait(Box::new(move || match wait(rx, 600, "the export")? {
+                ms_backend::ExportReport::Langsommar(report) => json_text(&json!({
+                    "textures": report.textures.iter().map(|t| t.to_string_lossy()).collect::<Vec<_>>(),
+                    "not_written": report.skipped.iter().map(|c| c.id()).collect::<Vec<_>>(),
+                    "stale": report.stale.iter().map(|t| t.to_string_lossy()).collect::<Vec<_>>(),
+                })),
+                ms_backend::ExportReport::Godot(_) => Err("unexpected export kind".into()),
             })),
         }
     }

@@ -1,9 +1,12 @@
-//! Two worker threads. The evaluation thread owns the GPU engine. The preview thread owns the
-//! Godot process, which can block for seconds while starting, so slow Godot startup never
-//! stalls evaluation and neither thread ever blocks the UI.
-use ms_engine::{Engine, Image8};
-use ms_godot::{collect_maps, export_material, find_godot, ExportReport, ExportRequest, Frame, Map, Preview, PreviewEvent, Renderer};
+//! Two worker threads. The evaluation thread owns the graph engine's GPU device. The preview
+//! thread owns the 3D preview's renderer (Langsommar's, in this process on a device of its own:
+//! ms-preview), so drawing the preview never stalls evaluation and neither thread ever blocks
+//! the UI.
+use ms_engine::{collect_maps, Engine, Image8, Map};
+use ms_export::langsommar::LangsommarReport;
+use ms_export::{export_langsommar, export_material, ExportError, ExportRequest, LangsommarRequest};
 use ms_graph::{Channel, Graph, NodeId};
+use ms_preview::{Factory, Frame, PreviewRenderer};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -14,9 +17,10 @@ const THUMB_SIZE: u32 = 128;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PreviewStatus {
-    Starting(Renderer),
-    Running { renderer: Renderer, method: String, driver: String, adapter: String, version: String },
-    /// Godot is missing or stopped. The message says what to do.
+    Starting,
+    /// `unseen`: connected channels the renderer does not show (the game does not wear them).
+    Running { renderer: String, adapter: String, unseen: Vec<Channel> },
+    /// The renderer could not start or failed. The message says what happened.
     Stopped(String),
 }
 
@@ -27,15 +31,43 @@ pub enum UiEvent {
     /// One evaluation finished and its images have been delivered.
     Evaluated { millis: u128, executed: usize, reused: usize },
     Preview(PreviewStatus),
-    Exported { res_path: String, textures: usize },
+    /// `what`: where it went (a `res://` path, or the game set's folder and name).
+    Exported { what: String, textures: usize },
     Error(String),
 }
 
 pub struct ExportJob {
     pub graph: Graph,
-    pub project: PathBuf,
-    pub subfolder: String,
     pub name: String,
+    pub target: ExportTarget,
+}
+
+/// Where an export goes.
+#[derive(Clone, Debug)]
+pub enum ExportTarget {
+    /// A `.tres` and its PNGs in a Godot project's folder.
+    Godot { project: PathBuf, subfolder: String },
+    /// Langsommar's map set (`<name>_<map>.png`) in any folder.
+    Langsommar { folder: PathBuf },
+}
+
+#[derive(Debug)]
+pub enum ExportReport {
+    Godot(ms_export::ExportReport),
+    Langsommar(LangsommarReport),
+}
+
+impl ExportReport {
+    /// What the status line says it wrote.
+    pub fn summary(&self) -> (String, usize) {
+        match self {
+            ExportReport::Godot(r) => (r.res_path.clone(), r.textures.len()),
+            ExportReport::Langsommar(r) => {
+                let set = r.textures.first().and_then(|p| p.parent()).map(|d| d.display().to_string()).unwrap_or_default();
+                (format!("the Langsommar set in {set}"), r.textures.len())
+            }
+        }
+    }
 }
 
 /// Answers a request made by `Backend` on behalf of a caller that waits for it.
@@ -54,13 +86,11 @@ enum EvalCmd {
 
 enum PreviewCmd {
     Material(Vec<Map>, bool),
-    Renderer(Renderer),
     Mesh(String),
     Env(String),
     Camera(f32, f32, f32),
     Uv(f32),
     Resize(u32, u32),
-    GodotPath(Option<PathBuf>),
     Restart,
     Capture(Reply<Frame>),
 }
@@ -74,8 +104,8 @@ pub struct Backend {
 }
 
 impl Drop for Backend {
-    /// Waits for the workers, so that the Godot process has been stopped and its temporary
-    /// textures removed before the application exits.
+    /// Waits for the workers, so that the preview's GPU resources are released before the
+    /// application exits.
     fn drop(&mut self) {
         // Replacing the senders disconnects the channels, which ends the worker loops.
         self.eval = channel().0;
@@ -88,10 +118,11 @@ impl Drop for Backend {
 
 impl Backend {
     /// Starts the workers. `sink` receives events on worker threads and must be thread-safe.
-    pub fn spawn(renderer: Renderer, godot_path: Option<PathBuf>, sink: Sink) -> Backend {
+    /// `preview` makes the 3D preview's renderer (`ms_preview::default_factory()` in the app).
+    pub fn spawn(preview: Factory, sink: Sink) -> Backend {
         let (eval, eval_rx) = channel();
-        let (preview, preview_rx) = channel();
-        let to_preview = preview.clone();
+        let (to_preview_tx, preview_rx) = channel();
+        let to_preview = to_preview_tx.clone();
         let s = sink.clone();
         let threads = vec![
             std::thread::Builder::new()
@@ -100,10 +131,10 @@ impl Backend {
                 .expect("thread start"),
             std::thread::Builder::new()
                 .name("ms-preview".into())
-                .spawn(move || preview_thread(preview_rx, renderer, godot_path, sink))
+                .spawn(move || preview_thread(preview_rx, preview, sink))
                 .expect("thread start"),
         ];
-        Backend { eval, preview, threads }
+        Backend { eval, preview: to_preview_tx, threads }
     }
 
     pub fn evaluate(&self, graph: Graph, view: Option<NodeId>) {
@@ -143,9 +174,6 @@ impl Backend {
     pub fn reset_images(&self) {
         let _ = self.eval.send(EvalCmd::ResetImages);
     }
-    pub fn set_renderer(&self, r: Renderer) {
-        let _ = self.preview.send(PreviewCmd::Renderer(r));
-    }
     pub fn set_mesh(&self, name: String) {
         let _ = self.preview.send(PreviewCmd::Mesh(name));
     }
@@ -160,9 +188,6 @@ impl Backend {
     }
     pub fn resize_preview(&self, w: u32, h: u32) {
         let _ = self.preview.send(PreviewCmd::Resize(w, h));
-    }
-    pub fn set_godot_path(&self, p: Option<PathBuf>) {
-        let _ = self.preview.send(PreviewCmd::GodotPath(p));
     }
     pub fn restart_preview(&self) {
         let _ = self.preview.send(PreviewCmd::Restart);
@@ -251,16 +276,18 @@ fn handle_other(
             *last_outputs = None;
         }
         EvalCmd::Export(job, reply) => {
-            let result = engine.evaluate(&job.graph).map_err(ms_godot::GodotError::from).and_then(|_| {
-                export_material(engine, &job.graph, &ExportRequest {
-                    project: &job.project,
-                    subfolder: &job.subfolder,
-                    name: &job.name,
-                })
+            let result = engine.evaluate(&job.graph).map_err(ExportError::from).and_then(|_| match &job.target {
+                ExportTarget::Godot { project, subfolder } => {
+                    export_material(engine, &job.graph, &ExportRequest { project, subfolder, name: &job.name }).map(ExportReport::Godot)
+                }
+                ExportTarget::Langsommar { folder } => {
+                    export_langsommar(engine, &job.graph, &LangsommarRequest { folder, name: &job.name }).map(ExportReport::Langsommar)
+                }
             });
             match result {
                 Ok(r) => {
-                    sink(UiEvent::Exported { res_path: r.res_path.clone(), textures: r.textures.len() });
+                    let (what, textures) = r.summary();
+                    sink(UiEvent::Exported { what, textures });
                     if let Some(reply) = reply {
                         let _ = reply.send(Ok(r));
                     }
@@ -348,8 +375,6 @@ fn blank(key: String) -> UiEvent {
 
 /// State that must survive a preview restart.
 struct PreviewState {
-    renderer: Renderer,
-    godot_path: Option<PathBuf>,
     material: Option<(Vec<Map>, bool)>,
     mesh: String,
     env: String,
@@ -358,200 +383,156 @@ struct PreviewState {
     size: Option<(u32, u32)>,
 }
 
-/// A capture waits for a frame drawn after its sync point, then for the drawing to stop:
-/// an environment change takes several frames to settle.
-struct Capture {
-    reply: Reply<Frame>,
-    generation: u32,
-    frame: Option<Frame>,
-    last_frame: Instant,
-    deadline: Instant,
-}
-
-const CAPTURE_QUIET: Duration = Duration::from_millis(250);
-const CAPTURE_TIMEOUT: Duration = Duration::from_secs(30);
-
-fn start_preview(st: &PreviewState, sink: &Sink) -> Option<Preview> {
-    sink(UiEvent::Preview(PreviewStatus::Starting(st.renderer)));
-    let godot = match find_godot(st.godot_path.as_deref()) {
-        Ok(g) => g,
+/// Makes the renderer and gives it everything asked for so far.
+fn start_preview(make: &Factory, st: &PreviewState, sink: &Sink) -> Option<Box<dyn PreviewRenderer>> {
+    sink(UiEvent::Preview(PreviewStatus::Starting));
+    let mut p = match make() {
+        Ok(p) => p,
         Err(e) => {
-            sink(UiEvent::Preview(PreviewStatus::Stopped(e.to_string())));
+            sink(UiEvent::Preview(PreviewStatus::Stopped(e)));
             return None;
         }
     };
-    match Preview::start(&godot, st.renderer) {
-        Ok(mut p) => {
-            let i = p.info().clone();
-            let _ = p.set_mesh(&st.mesh);
-            let _ = p.set_environment(&st.env);
-            let _ = p.set_uv_scale(st.uv);
-            if let Some((y, a, d)) = st.camera {
-                let _ = p.set_camera(y, a, d);
-            }
-            if let Some((w, h)) = st.size {
-                let _ = p.resize(w, h);
-            }
-            if let Some((maps, opacity)) = &st.material {
-                let _ = p.set_material(maps, *opacity);
-            }
-            sink(UiEvent::Preview(PreviewStatus::Running {
-                renderer: st.renderer,
-                method: i.method,
-                driver: i.driver,
-                adapter: i.adapter,
-                version: i.version,
-            }));
-            Some(p)
-        }
-        Err(e) => {
-            sink(UiEvent::Preview(PreviewStatus::Stopped(e.to_string())));
-            None
+    p.set_mesh(&st.mesh);
+    p.set_environment(&st.env);
+    p.set_uv_scale(st.uv);
+    if let Some((y, a, d)) = st.camera {
+        p.set_camera(y, a, d);
+    }
+    if let Some((w, h)) = st.size {
+        p.resize(w, h);
+    }
+    if let Some((maps, opacity)) = &st.material {
+        if let Err(e) = p.set_material(maps, *opacity) {
+            sink(UiEvent::Error(e));
         }
     }
+    sink(UiEvent::Preview(running(p.as_ref(), st)));
+    Some(p)
 }
 
-fn preview_thread(rx: Receiver<PreviewCmd>, renderer: Renderer, godot_path: Option<PathBuf>, sink: Sink) {
-    let mut st = PreviewState {
-        renderer,
-        godot_path,
-        material: None,
-        mesh: "sphere".into(),
-        env: "studio".into(),
-        camera: None,
-        uv: 1.0,
-        size: None,
-    };
-    let mut preview = start_preview(&st, &sink);
-    let mut captures: Vec<Capture> = Vec::new();
+/// The running status, naming the connected channels this renderer does not show.
+fn running(p: &dyn PreviewRenderer, st: &PreviewState) -> PreviewStatus {
+    let i = p.info();
+    let connected: Vec<Channel> = st.material.as_ref().map(|(m, opacity)| {
+        let mut c: Vec<Channel> = m.iter().map(|m| m.channel).collect();
+        if *opacity {
+            c.push(Channel::Opacity);
+        }
+        c
+    }).unwrap_or_default();
+    PreviewStatus::Running { renderer: i.renderer, adapter: i.adapter, unseen: i.unseen.into_iter().filter(|c| connected.contains(c)).collect() }
+}
+
+/// Owns the renderer. Draws while the view settles after a change (each frame to the window),
+/// then waits for the next command; a capture is answered with the settled frame.
+fn preview_thread(rx: Receiver<PreviewCmd>, make: Factory, sink: Sink) {
+    let mut st = PreviewState { material: None, mesh: "sphere".into(), env: "studio".into(), camera: None, uv: 1.0, size: None };
+    let mut preview = start_preview(&make, &st, &sink);
+    let mut captures: Vec<Reply<Frame>> = Vec::new();
+    let mut last: Option<Frame> = None;
+    let mut settling = true;
     loop {
-        let cmd = match rx.recv_timeout(Duration::from_millis(4)) {
-            Ok(c) => Some(c),
-            Err(RecvTimeoutError::Timeout) => None,
-            Err(RecvTimeoutError::Disconnected) => return,
+        // Drawing: take what has come and draw on. Settled: wait for the next command.
+        let first = if settling && preview.is_some() {
+            match rx.try_recv() {
+                Ok(c) => Some(c),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+            }
+        } else {
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(c) => Some(c),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
         };
-        if let Some(cmd) = cmd {
-            let mut restart = false;
-            let mut failed = None;
+        let mut restart = false;
+        for cmd in first.into_iter().chain(std::iter::from_fn(|| rx.try_recv().ok())) {
+            settling = true;
+            let p = preview.as_mut();
             match cmd {
                 PreviewCmd::Material(maps, opacity) => {
-                    if let Some(p) = &mut preview {
-                        failed = p.set_material(&maps, opacity).err();
+                    if let Some(p) = p {
+                        if let Err(e) = p.set_material(&maps, opacity) {
+                            sink(UiEvent::Error(e));
+                        }
                     }
                     st.material = Some((maps, opacity));
-                }
-                PreviewCmd::Renderer(r) => {
-                    restart = r != st.renderer || preview.is_none();
-                    st.renderer = r;
+                    if let Some(p) = &preview {
+                        sink(UiEvent::Preview(running(p.as_ref(), &st)));
+                    }
                 }
                 PreviewCmd::Mesh(m) => {
-                    if let Some(p) = &mut preview {
-                        failed = p.set_mesh(&m).err();
+                    if let Some(p) = p {
+                        p.set_mesh(&m);
                     }
                     st.mesh = m;
                 }
                 PreviewCmd::Env(e) => {
-                    if let Some(p) = &mut preview {
-                        failed = p.set_environment(&e).err();
+                    if let Some(p) = p {
+                        p.set_environment(&e);
                     }
                     st.env = e;
                 }
                 PreviewCmd::Camera(y, a, d) => {
-                    if let Some(p) = &mut preview {
-                        failed = p.set_camera(y, a, d).err();
+                    if let Some(p) = p {
+                        p.set_camera(y, a, d);
                     }
                     st.camera = Some((y, a, d));
                 }
                 PreviewCmd::Uv(u) => {
-                    if let Some(p) = &mut preview {
-                        failed = p.set_uv_scale(u).err();
+                    if let Some(p) = p {
+                        p.set_uv_scale(u);
                     }
                     st.uv = u;
                 }
                 PreviewCmd::Resize(w, h) => {
-                    if let Some(p) = &mut preview {
-                        failed = p.resize(w, h).err();
+                    if let Some(p) = p {
+                        p.resize(w, h);
                     }
                     st.size = Some((w, h));
                 }
-                PreviewCmd::GodotPath(path) => {
-                    st.godot_path = path;
-                    restart = true;
-                }
                 PreviewCmd::Restart => restart = true,
-                PreviewCmd::Capture(reply) => match &mut preview {
-                    Some(p) => match p.sync() {
-                        Ok(generation) => {
-                            let now = Instant::now();
-                            captures.push(Capture { reply, generation, frame: None, last_frame: now, deadline: now + CAPTURE_TIMEOUT });
-                        }
-                        Err(e) => {
-                            let _ = reply.send(Err(e.to_string()));
-                            failed = Some(e);
-                        }
-                    },
-                    None => {
-                        let _ = reply.send(Err("The 3D preview is not running. Restart it, or check that Godot 4 is installed.".into()));
+                PreviewCmd::Capture(reply) => {
+                    if preview.is_some() {
+                        captures.push(reply);
+                    } else {
+                        let _ = reply.send(Err("The 3D preview is not running. Restart it and check its status line.".into()));
                     }
-                },
+                }
             }
-            if let Some(e) = failed {
+        }
+        if restart {
+            drop(preview.take()); // Releases the old device before the new one is made.
+            last = None;
+            preview = start_preview(&make, &st, &sink);
+        }
+        let Some(p) = preview.as_mut() else {
+            for c in captures.drain(..) {
+                let _ = c.send(Err("The 3D preview stopped. Restart it and check its status line.".into()));
+            }
+            settling = false;
+            continue;
+        };
+        if !settling {
+            continue;
+        }
+        match p.frame() {
+            Ok(Some(f)) => {
+                sink(UiEvent::Image { key: "preview".into(), width: f.width, height: f.height, rgba: f.rgba.clone() });
+                last = Some(f);
+            }
+            Ok(None) => {
+                settling = false;
+                for c in captures.drain(..) {
+                    let _ = c.send(last.clone().ok_or_else(|| "The 3D preview has drawn nothing yet.".to_string()));
+                }
+            }
+            Err(e) => {
                 preview = None;
-                sink(UiEvent::Preview(PreviewStatus::Stopped(format!("{e}. Restart the preview to continue."))));
+                sink(UiEvent::Preview(PreviewStatus::Stopped(format!("The 3D preview failed: {e}. Restart it to continue."))));
             }
-            if restart {
-                drop(preview.take()); // Stops the old process before the new one starts.
-                preview = start_preview(&st, &sink);
-                // Generations restart with the process, so captures need a new sync point.
-                for c in &mut captures {
-                    c.frame = None;
-                    match preview.as_mut().map(|p| p.sync()) {
-                        Some(Ok(g)) => c.generation = g,
-                        _ => c.deadline = Instant::now(),
-                    }
-                }
-            }
-        }
-        let mut exited = None;
-        if let Some(p) = &preview {
-            // Only the newest frame is worth showing if several arrived.
-            let mut newest = None;
-            while let Ok(ev) = p.events().try_recv() {
-                match ev {
-                    PreviewEvent::Frame(f) => {
-                        for c in captures.iter_mut().filter(|c| f.generation >= c.generation) {
-                            c.frame = Some(f.clone());
-                            c.last_frame = Instant::now();
-                        }
-                        newest = Some(f)
-                    }
-                    PreviewEvent::Log(l) => {
-                        if l.contains("ERROR") {
-                            eprintln!("[godot] {l}");
-                        }
-                    }
-                    PreviewEvent::Exited(reason) => exited = Some(reason),
-                }
-            }
-            if let Some(f) = newest {
-                sink(UiEvent::Image { key: "preview".into(), width: f.width, height: f.height, rgba: f.rgba });
-            }
-        }
-        let now = Instant::now();
-        captures.retain_mut(|c| {
-            if c.frame.is_some() && now - c.last_frame > CAPTURE_QUIET {
-                let _ = c.reply.send(Ok(c.frame.take().unwrap()));
-                false
-            } else if now > c.deadline || preview.is_none() {
-                let _ = c.reply.send(Err("The 3D preview did not finish drawing. Check its status, then try again.".into()));
-                false
-            } else {
-                true
-            }
-        });
-        if let Some(reason) = exited {
-            preview = None;
-            sink(UiEvent::Preview(PreviewStatus::Stopped(format!("Godot stopped unexpectedly ({reason}). Restart the preview to continue."))));
         }
     }
 }

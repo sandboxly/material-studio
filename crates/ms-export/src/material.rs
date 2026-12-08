@@ -1,16 +1,6 @@
-//! Maps graph outputs to `StandardMaterial3D` properties. Export and preview both use this,
-//! so the preview always shows what the exported material will contain.
-use crate::GodotError;
-use ms_engine::{Engine, Image8};
-use ms_graph::{Channel, Graph};
+//! Maps graph outputs to Godot `StandardMaterial3D` properties, for the `.tres` export.
+use ms_graph::Channel;
 use std::collections::BTreeMap;
-
-/// One texture of the final material.
-#[derive(Clone, Debug)]
-pub struct Map {
-    pub channel: Channel,
-    pub image: Image8,
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ScalarValue {
@@ -109,40 +99,4 @@ pub fn material_spec(channels: &[Channel], has_opacity: bool) -> MaterialSpec {
         s.values.insert("transparency", Int(1));
     }
     s
-}
-
-/// Reads the connected channels of an evaluated graph, merging opacity into base color alpha
-/// because that is where `StandardMaterial3D` reads it from. Without a base color, opacity
-/// goes on a white one so it still takes effect.
-pub fn collect_maps(engine: &Engine, g: &Graph) -> Result<(Vec<Map>, bool), GodotError> {
-    let mut maps = Vec::new();
-    let mut opacity = None;
-    for c in Channel::ALL {
-        let Some(node) = g.output_for(c) else { continue };
-        if g.input_of(node.id, "input").is_none() {
-            continue;
-        }
-        let image = engine.read(node.id)?.to_image8();
-        if c == Channel::Opacity {
-            opacity = Some(image);
-        } else {
-            maps.push(Map { channel: c, image });
-        }
-    }
-    let has_opacity = opacity.is_some();
-    if let Some(op) = opacity {
-        let pos = maps.iter().position(|m| m.channel == Channel::BaseColor);
-        let index = pos.unwrap_or_else(|| {
-            maps.push(Map {
-                channel: Channel::BaseColor,
-                image: Image8 { width: op.width, height: op.height, rgba: vec![255; op.rgba.len()] },
-            });
-            maps.len() - 1
-        });
-        let base = &mut maps[index].image;
-        for (px, o) in base.rgba.chunks_exact_mut(4).zip(op.rgba.chunks_exact(4)) {
-            px[3] = o[0];
-        }
-    }
-    Ok((maps, has_opacity))
 }

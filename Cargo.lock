@@ -113,6 +113,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "byteorder-lite"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
+
+[[package]]
 name = "cc"
 version = "1.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -444,6 +450,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "font8x8"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "875488b8711a968268c7cf5d139578713097ca4635a76044e8fe8eedf831d07e"
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -487,6 +499,15 @@ dependencies = [
  "khronos_api",
  "log",
  "xml-rs",
+]
+
+[[package]]
+name = "glam"
+version = "0.32.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f70749695b063ecbf6b62949ccccde2e733ec3ecbbd71d467dca4e5c6c97cca0"
+dependencies = [
+ "bytemuck",
 ]
 
 [[package]]
@@ -554,6 +575,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 dependencies = [
  "foldhash",
+]
+
+[[package]]
+name = "image-webp"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c8d2831f3eb9706eeac62164959a288f12c047a3c53b353c6c00d5d60eb5c7f"
+dependencies = [
+ "byteorder-lite",
+ "quick-error",
 ]
 
 [[package]]
@@ -706,6 +737,55 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "ls_game"
+version = "0.1.0"
+
+[[package]]
+name = "ls_prof"
+version = "0.1.0"
+
+[[package]]
+name = "ls_render"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "font8x8",
+ "glam",
+ "ls_game",
+ "ls_prof",
+ "ls_rt",
+ "ls_sky",
+ "ls_tone",
+ "png",
+ "pollster",
+ "serde_json",
+ "wgpu",
+]
+
+[[package]]
+name = "ls_rt"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+]
+
+[[package]]
+name = "ls_sky"
+version = "0.1.0"
+dependencies = [
+ "glam",
+]
+
+[[package]]
+name = "ls_tone"
+version = "0.1.0"
+dependencies = [
+ "image-webp",
+ "png",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -740,9 +820,10 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "ms-backend",
- "ms-godot",
+ "ms-export",
  "ms-graph",
  "ms-mcp",
+ "ms-preview",
  "serde_json",
 ]
 
@@ -751,8 +832,9 @@ name = "ms-backend"
 version = "0.1.0"
 dependencies = [
  "ms-engine",
- "ms-godot",
+ "ms-export",
  "ms-graph",
+ "ms-preview",
  "serde",
  "serde_json",
  "tempfile",
@@ -772,7 +854,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ms-godot"
+name = "ms-export"
 version = "0.1.0"
 dependencies = [
  "ms-engine",
@@ -799,9 +881,19 @@ version = "0.1.0"
 dependencies = [
  "ms-backend",
  "ms-graph",
+ "ms-preview",
  "png",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "ms-preview"
+version = "0.1.0"
+dependencies = [
+ "ls_render",
+ "ms-engine",
+ "ms-graph",
 ]
 
 [[package]]
@@ -1073,6 +1165,12 @@ dependencies = [
  "thiserror 1.0.69",
  "which",
 ]
+
+[[package]]
+name = "quick-error"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3"
 
 [[package]]
 name = "quote"
@@ -1470,9 +1568,9 @@ dependencies = [
 
 [[package]]
 name = "wgpu"
-version = "30.0.1"
+version = "30.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "527ccdf43dd5b2e8676eed9984ce00e2bbb0a1b85b70c1969dcb6cd2eb55ab9e"
+checksum = "146fc3d654250e6207921a66c87534c621bc886c70df83dcf466c1d66813810e"
 dependencies = [
  "arrayvec",
  "bitflags",
@@ -1815,3 +1913,18 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zune-core"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1a65ee146f41cb456b005bc898af3ab1495ded4ee61ac3637103f40ccacac18"
+
+[[package]]
+name = "zune-jpeg"
+version = "0.5.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
+dependencies = [
+ "zune-core",
+]

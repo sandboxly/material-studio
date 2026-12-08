@@ -10,7 +10,8 @@ path = "src/main.rs"
 
 [dependencies]
 ms-graph.workspace = true
-ms-godot.workspace = true
+ms-export.workspace = true
+ms-preview = { workspace = true, features = ["langsommar"] }
 ms-backend = { path = "../ms-backend" }
 ms-mcp = { path = "../ms-mcp" }
 serde_json.workspace = true

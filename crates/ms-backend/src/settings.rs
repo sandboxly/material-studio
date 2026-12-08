@@ -4,9 +4,10 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    pub godot_path: Option<PathBuf>,
     pub export_project: Option<PathBuf>,
     pub export_subfolder: Option<String>,
+    /// The folder the last Langsommar set went to.
+    pub langsommar_folder: Option<PathBuf>,
 }
 
 /// Per-user settings folder. `MS_SETTINGS_DIR` overrides it, so tests never touch real settings.
@@ -45,17 +46,4 @@ impl Settings {
         }
         std::fs::write(path, serde_json::to_string_pretty(self).expect("settings serialize"))
     }
-}
-
-/// The file dialog returns a `.app` folder on macOS; Godot's executable is inside it.
-pub fn resolve_godot_path(p: PathBuf) -> PathBuf {
-    if p.extension().is_some_and(|e| e == "app") {
-        let inner = p.join("Contents/MacOS");
-        if let Ok(mut entries) = std::fs::read_dir(&inner) {
-            if let Some(Ok(e)) = entries.next() {
-                return e.path();
-            }
-        }
-    }
-    p
 }

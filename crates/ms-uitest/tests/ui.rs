@@ -1,5 +1,5 @@
 //! Runs the real application and drives it with real input events (see qml/UiTest.qml).
-//! Needs a display and Godot 4. On headless Linux, run under `xvfb-run`.
+//! Needs a display and a GPU (the preview is Langsommar's renderer, in the app). On headless Linux, run under `xvfb-run`.
 //! Lives in its own crate because ms-app's build script adds Qt link flags to every target in
 //! that package, which a test binary without the bridge code cannot satisfy.
 use std::path::PathBuf;
