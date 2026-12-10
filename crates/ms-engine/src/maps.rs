@@ -1,5 +1,11 @@
 //! A material's finished maps: what the preview and every exporter receive. One place, so the
 //! preview always shows what an export will contain.
+//!
+//! ARBOR STUDIO reads it too (since 2026-12-10): an Arbor material linked to a `.msgraph` is baked
+//! by Arbor through `Graph::from_json`, `Engine::evaluate` and this function (arbor-studio
+//! `src/msbake.rs`; the design is Langsommar's `docs/arbor-ms-interop.md`). A change here is a
+//! change to every tree wearing a Material Studio material: keep the merge of opacity into the
+//! albedo's alpha, and the channel ids (`Channel::id`), which Arbor's bakes and exports name.
 use crate::{Engine, EngineError, Image8};
 use ms_graph::{Channel, Graph};
 
