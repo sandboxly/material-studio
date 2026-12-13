@@ -49,7 +49,7 @@ static SHADERS: &[(&str, &str)] = shaders!(
     "uniform_color", "uniform_gray", "perlin", "voronoi", "checker", "bricks", "gradient", "shape",
     "invert", "bands", "levels", "blend", "blur", "warp", "transform", "gradient_map", "hsl",
     "normal_from_height", "ao_from_height", "wood_grain", "shingles", "curvature", "directional_blur",
-    "scatter", "cracks", "stones", "combine", "to_gray", "downsample", "image", "uv_remap", "flake_scars",
+    "scatter", "cracks", "stones", "combine", "to_gray", "downsample", "image", "uv_remap", "flake_scars", "normal_blend",
 );
 
 /// An 8-bit RGBA image read back from the GPU. Values are written unchanged: base color is

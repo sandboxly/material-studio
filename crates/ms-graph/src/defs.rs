@@ -425,6 +425,15 @@ static DEFS: &[NodeDef] = &[
             // stretched (aspect 4: 2.4 m by 0.6 m) has its X slopes that much gentler.
             float("aspect", "Aspect (X length / Y length)", 0.25, 8.0, 1.0),
         ] },
+    // Lays one tangent-space normal map over another (2026-12-13, Langsommar LANG-7): `base` a
+    // high-to-low bake (the round-overs, the joints), `detail` the material's own (a grain's
+    // normal_from_height). Reoriented normal mapping (Barre-Brisebois and Hill 2012): the detail is
+    // ROTATED onto the base's normal, not added, so a scallop on a rounded edge keeps both. A base
+    // texel that unpacks with z <= 0 (black or gray: a gap the bake never reached) takes the detail
+    // alone; a detail texel with z <= 0 counts as flat. `strength` scales the detail's tilt.
+    NodeDef { kind: "normal_blend", label: "Normal Blend", category: "Filters", output: Some(C), passes: 1,
+        inputs: &[port("base", C, 0.5), port("detail", C, 0.5), port("mask", G, 1.0)],
+        params: &[float("strength", "Detail Strength", 0.0, 2.0, 1.0)] },
     NodeDef { kind: "ao_from_height", label: "AO from Height", category: "Filters", output: Some(G), passes: 1,
         inputs: &[port("height", G, 0.5)],
         params: &[

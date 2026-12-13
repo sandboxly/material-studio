@@ -616,3 +616,95 @@ fn flake_scars_tile_and_have_ridges() {
     let ridge = img.rgba.iter().filter(|p| p[0] > 0.5).count() as f32 / img.rgba.len() as f32;
     assert!(ridge > 0.02 && ridge < 0.4, "ridge share {ridge}");
 }
+
+/// A normal packed as a colour (OpenGL tangent space, 0..1).
+fn packed(n: [f32; 3]) -> ParamValue {
+    let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    ParamValue::Color([n[0] / l * 0.5 + 0.5, n[1] / l * 0.5 + 0.5, n[2] / l * 0.5 + 0.5, 1.0])
+}
+
+/// normal_blend over two uniform normals, read at one texel, unpacked.
+fn blend_normals(base: Option<[f32; 3]>, detail: [f32; 3], strength: f32) -> [f32; 3] {
+    let mut g = graph();
+    let n = add(&mut g, "normal_blend", &[("strength", ParamValue::Float(strength))]);
+    if let Some(b) = base {
+        let b = add(&mut g, "uniform_color", &[("color", packed(b))]);
+        g.connect(b, n, "base").unwrap();
+    }
+    let d = add(&mut g, "uniform_color", &[("color", packed(detail))]);
+    g.connect(d, n, "detail").unwrap();
+    let c = eval_at(&g, n, 7, 9);
+    [c[0] * 2.0 - 1.0, c[1] * 2.0 - 1.0, c[2] * 2.0 - 1.0]
+}
+
+fn norm(v: [f32; 3]) -> [f32; 3] {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    [v[0] / l, v[1] / l, v[2] / l]
+}
+
+/// Reoriented normal mapping on the CPU, the reference (and the formula Langsommar's
+/// tools/furniture/workbench_normals.py used before this node).
+fn rnm(b: [f32; 3], d: [f32; 3]) -> [f32; 3] {
+    let b = norm(b);
+    let d = norm(d);
+    let t = [b[0], b[1], b[2] + 1.0];
+    let u = [-d[0], -d[1], d[2]];
+    let k = (t[0] * u[0] + t[1] * u[1] + t[2] * u[2]) / t[2];
+    norm([t[0] * k - u[0], t[1] * k - u[1], t[2] * k - u[2]])
+}
+
+fn close3(a: [f32; 3], b: [f32; 3], what: &str) {
+    for i in 0..3 {
+        close(a[i], b[i], what);
+    }
+}
+
+#[test]
+fn normal_blend_keeps_either_side_when_the_other_is_flat() {
+    let tilted = [0.35, -0.2, 1.0];
+    close3(blend_normals(Some(tilted), [0.0, 0.0, 1.0], 1.0), norm(tilted), "flat detail: the base");
+    close3(blend_normals(Some([0.0, 0.0, 1.0]), tilted, 1.0), norm(tilted), "flat base: the detail");
+    close3(blend_normals(Some(tilted), [0.4, 0.3, 1.0], 0.0), norm(tilted), "strength 0: the base");
+}
+
+#[test]
+fn normal_blend_is_reoriented_normal_mapping() {
+    let (b, d) = ([0.5, 0.1, 1.0], [-0.1, 0.3, 1.0]);
+    close3(blend_normals(Some(b), d, 1.0), rnm(b, d), "rnm");
+    // a detail on a steep base is turned with it, not added: the result leans past the base
+    let r = blend_normals(Some([0.9, 0.0, 1.0]), [0.3, 0.0, 1.0], 1.0);
+    assert!(r[0] > norm([0.9, 0.0, 1.0])[0], "leans further than the base: {r:?}");
+    // strength 2 doubles the detail's tilt before the blend
+    close3(blend_normals(Some(b), d, 2.0), rnm(b, [d[0] * 2.0, d[1] * 2.0, d[2]]), "strength 2");
+}
+
+#[test]
+fn normal_blend_takes_the_detail_where_the_bake_never_reached() {
+    let d = [0.25, 0.15, 1.0];
+    // unconnected base (gray 0.5: z 0) and a black texel (z -1) are both gaps in the bake
+    close3(blend_normals(None, d, 1.0), norm(d), "no base");
+    let mut g = graph();
+    let n = add(&mut g, "normal_blend", &[]);
+    let black = add(&mut g, "uniform_color", &[("color", ParamValue::Color([0.0, 0.0, 0.0, 1.0]))]);
+    let det = add(&mut g, "uniform_color", &[("color", packed(d))]);
+    g.connect(black, n, "base").unwrap();
+    g.connect(det, n, "detail").unwrap();
+    let c = eval_at(&g, n, 3, 3);
+    close3([c[0] * 2.0 - 1.0, c[1] * 2.0 - 1.0, c[2] * 2.0 - 1.0], norm(d), "black base");
+}
+
+#[test]
+fn normal_blend_of_tiling_normals_tiles() {
+    let mut g = Graph { resolution: 128, ..Graph::default() };
+    let h1 = add(&mut g, "perlin", &[]);
+    let h2 = add(&mut g, "voronoi", &[]);
+    let n1 = add(&mut g, "normal_from_height", &[]);
+    let n2 = add(&mut g, "normal_from_height", &[]);
+    g.connect(h1, n1, "height").unwrap();
+    g.connect(h2, n2, "height").unwrap();
+    let n = add(&mut g, "normal_blend", &[]);
+    g.connect(n1, n, "base").unwrap();
+    g.connect(n2, n, "detail").unwrap();
+    let img = { let mut e = engine(); e.evaluate(&g).unwrap(); e.read(n).unwrap() };
+    assert_tiles(&img, "normal_blend");
+}
