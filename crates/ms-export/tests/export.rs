@@ -166,8 +166,8 @@ fn langsommar_set_is_the_games_maps_by_the_games_names() {
     let r = export_game(&g, &folder, "candle_wax").unwrap();
     let mut names: Vec<String> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     names.sort();
-    assert_eq!(names, ["candle_wax_albedo.png", "candle_wax_ao.png", "candle_wax_metallic.png", "candle_wax_normal.png", "candle_wax_roughness.png", "candle_wax_subsurface.png"]);
-    assert_eq!(r.skipped, [Channel::Height, Channel::Emission, Channel::Opacity]);
+    assert_eq!(names, ["candle_wax_albedo.png", "candle_wax_ao.png", "candle_wax_height.png", "candle_wax_metallic.png", "candle_wax_normal.png", "candle_wax_roughness.png", "candle_wax_subsurface.png"]);
+    assert_eq!(r.skipped, [Channel::Emission, Channel::Opacity]);
     assert!(r.stale.is_empty());
     // Colour maps are RGB (the albedo without the opacity's alpha), the rest gray.
     for (file, colour) in [("albedo", png::ColorType::Rgb), ("subsurface", png::ColorType::Rgb), ("roughness", png::ColorType::Grayscale)] {
@@ -186,6 +186,6 @@ fn langsommar_export_names_maps_left_from_an_earlier_export() {
     let req = LangsommarRequest { folder: d.path(), name: "m" };
     assert_eq!(r.stale, [map_path(&req, Channel::Roughness)]);
     assert!(map_path(&req, Channel::Roughness).is_file(), "named, never deleted");
-    assert!(matches!(export_game(&sample_graph(&[(5, "perlin")]), d.path(), "m"), Err(ExportError::NothingToExport)));
+    assert!(matches!(export_game(&sample_graph(&[(6, "perlin")]), d.path(), "m"), Err(ExportError::NothingToExport)));
     assert!(matches!(export_game(&sample_graph(&[(0, "perlin")]), d.path(), "../x"), Err(ExportError::BadName(_))));
 }

@@ -1,9 +1,11 @@
 //! The export for LANGSOMMAR: a set as the game reads one (its engine's `msset.rs`):
-//! `<folder>/<name>_<map>.png` for albedo, normal, roughness, metallic, ao and subsurface, and
-//! nothing else. Without a `.tres` beside them the game takes every file that exists, with a
+//! `<folder>/<name>_<map>.png` for albedo, normal, roughness, metallic, ao, subsurface and
+//! height, and nothing else. Without a `.tres` beside them the game takes every file that exists, with a
 //! metallic map meaning metal 1 and roughness scaled by 1, which is what the maps say.
 //!
-//! The channels a prop does not wear in the game (height, emission; opacity, kept in the
+//! Height since 2026-12-11: the game's surface layer stacks blend one layer over another by it
+//! (moss settling into a boulder's hollows first). The channels the game does not read
+//! (emission; opacity, kept in the
 //! albedo's alpha only for the alpha-cut kind) are not written: a file the game never reads is
 //! one the next person mistakes for live. The report names them.
 use crate::png_out::{encode_png, write_atomic};
@@ -13,8 +15,8 @@ use ms_graph::{Channel, Graph};
 use std::path::{Path, PathBuf};
 
 /// The channels the game reads from a set, in its order.
-pub const GAME_CHANNELS: [Channel; 6] =
-    [Channel::BaseColor, Channel::Normal, Channel::Roughness, Channel::Metallic, Channel::AmbientOcclusion, Channel::Subsurface];
+pub const GAME_CHANNELS: [Channel; 7] =
+    [Channel::BaseColor, Channel::Normal, Channel::Roughness, Channel::Metallic, Channel::AmbientOcclusion, Channel::Subsurface, Channel::Height];
 
 pub struct LangsommarRequest<'a> {
     /// Where the set goes, e.g. `<langsommar>/game/assets/candle/materials`. Made if missing.
