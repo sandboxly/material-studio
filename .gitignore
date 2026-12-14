@@ -1,3 +1,4 @@
 /target
 *.ms-cache/
 .DS_Store
+.qmlls.ini
